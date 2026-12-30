@@ -175,6 +175,8 @@ final class RemoteScreen: @unchecked Sendable {
 
     /// These are called on the thread of the connection. `drew` gives the part that changed.
     var started: @Sendable (Canvas, String) -> Void = { _, _ in }, drew: @Sendable (Canvas, Int, Int, Int, Int) -> Void = { _, _, _, _, _ in }, ended: @Sendable (RemoteTrouble) -> Void = { _ in }
+    /// Text that was copied on the computer.
+    var heard: @Sendable (String) -> Void = { _ in }
 
     init(jpeg: @escaping Jpeg) { self.jpeg = jpeg }
 
@@ -266,6 +268,8 @@ final class RemoteScreen: @unchecked Sendable {
     /// `buttons`: 1 left, 4 right, 8 wheel up, 16 wheel down.
     func mouse(_ x: Int, _ y: Int, _ buttons: UInt8) { say([5, buttons, UInt8(x >> 8 & 255), UInt8(x & 255), UInt8(y >> 8 & 255), UInt8(y & 255)]) }
     func key(_ code: UInt32) { for down in [UInt8(1), 0] { var b: [UInt8] = [4, down, 0, 0]; b += RemoteScreen.four(code); say(b) } }
+    /// Puts plain text on the clipboard of the computer.
+    func copy(_ t: String) { let u = Array(t.utf8); var b: [UInt8] = [6, 0, 0, 0]; b += RemoteScreen.four(UInt32(u.count)); say(b + u) }
     func type(_ t: String) { for u in t.precomposedStringWithCanonicalMapping.unicodeScalars { key(RemoteScreen.code(u)) } }
     static func code(_ u: Unicode.Scalar) -> UInt32 {
         switch u.value { case 10, 13: return 0xff0d; case 9: return 0xff09; case 32...126, 160...255: return u.value; default: return 0x0100_0000 + u.value }
@@ -301,7 +305,9 @@ final class RemoteScreen: @unchecked Sendable {
             asked = ProcessInfo.processInfo.systemUptime; ask(w, all: fresh)
         case 1: try w.skip(3); try w.skip(try w.u16() * 6)
         case 2: break
-        case 3: try w.skip(3); try w.skip(try w.u32())
+        case 3:
+            try w.skip(3); let n = try w.u32()
+            if n <= 4096 { let b = try w.bytes(n); heard(String(decoding: b, as: UTF8.self)) } else { try w.skip(n) }
         default: throw RemoteTrouble(text: "O computador mandou algo que não entendi.")
         }
     }

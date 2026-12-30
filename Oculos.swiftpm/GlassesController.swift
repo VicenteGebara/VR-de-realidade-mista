@@ -41,6 +41,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
     private var waiting: Room?, waitUntil: TimeInterval = 0, saving = false, mirror: AnyObject?, mirrorAt: TimeInterval = 0, turnOf = 0, checked = false
     private var exitB: UIButton?
     private var barUntil: TimeInterval = 0, barTick = 0, restAt: TimeInterval = 0
+    private let pins = Pins()
     private let volume = Volume(), overDial = UIImageView(frame: .zero), overPalm = UIImageView(frame: .zero)
     private var twist = Twist(), pinchAt: V3?, handAt: TimeInterval = 0, downUntil: TimeInterval = 0
     private var printsShown: [SCNNode] = [], lesson = FeetTracker.Lesson.none, startAfter = false, second = 0, quest = 0, catalogue = false, shelf = 0, page = 0, fingerAt: V3?
@@ -141,6 +142,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         root.addChildNode(desk.node); desk.toast = { [weak self] in self?.toast($0) }; desk.listen = { [weak self] in self?.dictate() }
         root.addChildNode(widgets.node); widgets.toast = { [weak self] in self?.toast($0) }; widgets.tapped = { [weak self] in self?.use($0) }
         widgets.wall = { [weak self] in self?.wall(from: $0, $1) }
+        desk.solid = { [weak self] in self?.solid(from: $0, $1) }
         desk.click = { AudioServicesPlaySystemSound(1104) }
         let ring = SCNTorus(ringRadius: 0.011, pipeRadius: 0.0014); ring.firstMaterial = overlay(.white); reticle.geometry = ring; reticle.renderingOrder = 200; root.addChildNode(reticle)
         wait.renderingOrder = 201; root.addChildNode(wait)
@@ -176,6 +178,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         darkRoom.isHidden = (cfg.room && !inside) || inside || app == .video || app == .cine; darkRoom.simdPosition = V3(0, floor, 0); ground.simdPosition = V3(0, floor - 0.1, 0)
         ground.physicsBody?.resetTransform()
         useHands(dt); useApps(dt); layout(dt); aim(dt)
+        if let f = frame, waiting == nil { pins.step(desk.resting + widgets.resting, session, f, now) }
         desk.step(now, head: head, projection: single, over: v, shown: desksShown, alone: (app == .lobby || app == .cine && !barShown) && !menu && sheet == .none && !scan,
                   half: stereo ? SIMD2(repeating: tan(cfg.fov * .pi / 360) * 0.75) : half, low: stereo ? 0 : 2 * half.y * 0.46)
         widgets.step(now, shown: widgetsShown); showVolume(dt)
@@ -186,7 +189,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
 
         let lens = stereo ? pair(size) : nil
         let picture = Renderer.Picture(eyes: makeEyes(single, lens), room: cfg.room && app != .video && app != .cine, inside: inside, door: app == .portal ? door?.corners ?? [] : [],
-                                       ghost: inside && moving > 0.12 ? 0.22 : 0, showOther: app == .portal && (door != nil || inside), lens: lens, time: now)
+                                       ghost: inside && moving > 0.12 ? 0.22 : 0, showOther: app == .portal && (door != nil || inside), lens: lens, time: now, together: desk.live(on: v) != nil)
         renderer.draw(picture, in: v); lastHead = head.origin
     }
 
@@ -455,6 +458,12 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
     private var widgetsShown: Bool { [.lobby, .cubes, .paint, .chem].contains(app) && !(desk.full != nil && desksShown) }
 
     /// A real wall along a line, as far as the iPad knows the room.
+    /// How far away the first real thing along a line is, as far as the iPad knows.
+    private func solid(from o: V3, _ d: V3) -> Float? {
+        guard ARWorldTrackingConfiguration.isSupported, waiting == nil else { return nil }
+        return session.raycast(ARRaycastQuery(origin: o, direction: d, allowing: .estimatedPlane, alignment: .any)).first.map { simd_distance($0.worldTransform.origin, o) }
+    }
+
     private func wall(from o: V3, _ d: V3) -> (V3, V3)? {
         guard let hit = session.raycast(ARRaycastQuery(origin: o, direction: d, allowing: .existingPlaneGeometry, alignment: .vertical)).first else { return nil }
         let at = hit.worldTransform.origin, far = simd_distance(at, o); guard far > 0.4, far < 5 else { return nil }
@@ -879,6 +888,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         saving = true; toast("Guardando a sala…", 8)
         let room = Room(objects: cubes.kept, lines: painting.kept, widgets: widgets.pieces)
         session.getCurrentWorldMap { [weak self] map, _ in
+            map?.anchors.removeAll { $0.name == Pins.name }
             let ok = map.map { room.save(with: $0) } ?? false
             DispatchQueue.main.async { [weak self] in
                 self?.saving = false

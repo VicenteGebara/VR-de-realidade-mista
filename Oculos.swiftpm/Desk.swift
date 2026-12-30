@@ -24,6 +24,10 @@ final class Desk {
     init(stereo: Bool) { self.stereo = stereo }
 
     var isEmpty: Bool { windows.isEmpty }
+    /// Windows that stand still in the room.
+    var resting: [SCNNode] { windows.filter { w in if case .move(let x, _) = hold, x === w { return false }; return !w.full && !w.theatre }.map(\.node) }
+    /// How far away the first real thing along a line is.
+    var solid: (V3, V3) -> Float? = { _, _ in nil }
     var holding: Bool { hold != nil }
     var moving: Bool { if case .move = hold { return true }; return false }
     var bars: [Panel] { seen.map(\.bar) }
@@ -70,7 +74,7 @@ final class Desk {
 
     private func openComputer(_ head: M4) {
         let c = Computer(WebWindow.page, top: WebWindow.height / 2); pc = c; eyes = head
-        monitor(c, 0); arrange(head); c.changed = { [weak self] in self?.match() }; c.start()
+        monitor(c, 0); arrange(head); c.changed = { [weak self] in self?.match() }; c.told = { [weak self] in self?.toast($0) }; c.start()
     }
 
     private func monitor(_ c: Computer, _ i: Int) {
@@ -91,7 +95,7 @@ final class Desk {
 
     var monitors: [WebWindow] { windows.filter { $0.computer != nil }.sorted { ($0.face?.part ?? 0) < ($1.face?.part ?? 0) } }
     /// Cuts the picture into another number of monitors.
-    func split(_ n: Int) { pc?.split(n) }
+    func split(_ n: Int?) { pc?.split(n) }
 
     /// How much of the view a monitor takes from side to side, in radians, 1.6 metres away.
     static func span(_ f: Face) -> Float { f.shell.radius == nil ? 2 * atan(f.shell.width / 3.2) : 2 * atan2(f.shell.at(1, 0).x, 1.6 - f.shell.at(1, 0).z) }
@@ -100,7 +104,7 @@ final class Desk {
     func arrange(_ head: M4) {
         var rows: [[WebWindow]] = [[]], full: Float = 0
         for w in monitors where !w.full {
-            w.size = 1; let a = w.face.map(Desk.span) ?? 0.72
+            w.size = 1; w.far = 1.6; let a = w.face.map(Desk.span) ?? 0.72
             // What does not fit in front goes in another row above.
             if full + a > 3.3, !rows[rows.count - 1].isEmpty { rows.append([]); full = 0 }
             rows[rows.count - 1].append(w); full += a + 0.05
@@ -109,7 +113,8 @@ final class Desk {
         for (j, row) in rows.enumerated() {
             let spans = row.map { $0.face.map(Desk.span) ?? 0.72 }, all = spans.reduce(0, +) + 0.05 * Float(max(0, row.count - 1)); var x = all / 2
             if j == 0 { low = all }
-            for (w, a) in zip(row, spans) { bring(w, head, x - a / 2, 0.02 + Float(j) * 0.52); x -= a + 0.05 }
+            let up = 0.02 + Float(j) * 0.52, far = reach(head, stride(from: -all / 2, through: all / 2, by: max(0.2, all / 8)).map { $0 }, up)
+            for (w, a) in zip(row, spans) { bring(w, head, x - a / 2, up, far); x -= a + 0.05 }
         }
         let pages = windows.filter { !$0.theatre && !$0.full && $0.computer == nil }.reversed()
         for (i, w) in pages.enumerated() {
@@ -125,7 +130,7 @@ final class Desk {
 
     /// Puts a page on the screen of the cinema, or takes it back.
     func setTheatre(_ s: Site?, head: M4) {
-        for w in windows where w.theatre { w.theatre = false; w.size = 1; bring(w, head, 0); w.bar.stale = true }
+        for w in windows where w.theatre { w.theatre = false; w.size = 1; w.far = 1.6; bring(w, head, 0); w.bar.stale = true }
         guard let s else { return }
         open(s, head: head)
         if let w = windows.last, w.site == s { setFull(w, false); w.theatre = true; w.bar.stale = true; w.soon() }
@@ -138,7 +143,20 @@ final class Desk {
         w.bar.stale = true
     }
 
-    private func bring(_ w: WebWindow, _ head: M4, _ side: Float, _ pitch: Float = 0.02) { put(w, around(head.origin, yaw: yawOf(head.forward) + side, pitch: pitch, 1.6), head.origin) }
+    private func bring(_ w: WebWindow, _ head: M4, _ side: Float, _ pitch: Float = 0.02, _ at: Float? = nil) {
+        let half = (w.face.map(Desk.span) ?? 0.72) / 2, far = at ?? reach(head, [side - half, side, side + half], pitch)
+        w.size *= far / w.far; w.far = far
+        put(w, around(head.origin, yaw: yawOf(head.forward) + side, pitch: pitch, far), head.origin)
+    }
+    /// How far away windows go: 1.6 metres, or just in front of the wall when that is nearer.
+    /// A window behind the wall would slide over it with every step, as if it came along.
+    private func reach(_ head: M4, _ sides: [Float], _ pitch: Float) -> Float {
+        let yaw = yawOf(head.forward), o = head.origin
+        let seen = sides.compactMap { solid(o, simd_normalize(around(o, yaw: yaw + $0, pitch: pitch, 1) - o)) }.filter { $0 > 0.35 }.sorted()
+        // One small thing in the way does not bring everything near.
+        guard seen.count > 0 else { return 1.6 }
+        return max(0.6, min(1.6, seen[seen.count / 4] - 0.04))
+    }
     private func put(_ w: WebWindow, _ at: V3, _ eye: V3) { w.node.simdPosition = at; w.node.simdOrientation = facing(from: at, to: eye) }
 
     func recentre(_ head: M4) { for w in windows where w.full { setFull(w, false) }; arrange(head) }
@@ -288,7 +306,8 @@ final class Desk {
         if !stereo, w.computer == nil { button("live", "play.tv", on: Settings.shared.live ?? true) { Settings.shared.live = !(Settings.shared.live ?? true); Settings.shared.save(); self.front(w) } }
         button("keys", "keyboard", on: keys && !toAddress && windows.last === w) { self.front(w); if self.keys, !self.toAddress { self.closeKeys() } else { self.openKeys(address: false) } }
         if w.computer != nil { button("rolls", "arrow.up.and.down", on: rolls) { self.rolls.toggle(); self.front(w); self.toast(self.rolls ? "Pinça e arrastar: rola a página." : "Pinça e arrastar: arrasta com o mouse.") } }
-        if let c = w.computer { button("parts", "rectangle.split.3x1", on: c.parts > 1) { self.split(c.parts >= max(4, c.guessed) ? 1 : c.parts + 1); self.toast(c.parts == 1 ? "Uma tela só." : "\(c.parts) monitores, lado a lado.") } }
+        if let c = w.computer { button("one", "rectangle.badge.plus") { c.ask(1) }; if c.parts > 1 { button("less one", "rectangle.badge.minus") { c.ask(-1) } } }
+        if let c = w.computer { button("parts", "rectangle.split.3x1", on: c.parts > 1) { c.turn(); self.toast(c.said) } }
         if let c = w.computer, let f = w.face { button("form", "pano", on: f.form != .normal) { let to = Face.Form(rawValue: (f.form.rawValue + 1) % 3) ?? .normal; c.shape(f, to); self.front(w); if !w.full { self.arrange(self.eyes) }; self.toast("Tela " + to.name.lowercased() + ".") } }
         else { button("find", "magnifyingglass", on: keys && toAddress && windows.last === w) { self.front(w); self.openKeys(address: true) } }
         let end = x; x = 12 + r + 6 + r + 6 + r + 6
@@ -302,7 +321,8 @@ final class Desk {
                 if i == 0 { w.web.goBack() } else if i == 1 { w.go(w.site.address) } else { w.web.reload() }
             }
         }
-        p.say(w.name, x + 14, h / 2, 28, bold: true, windows.last === w ? Ink.text : Ink.soft, max: max(40, end - x - 28))
+        let name = w.computer.map { $0.parts > 1 ? "\((w.face?.part ?? 0) + 1)" : "PC" } ?? w.name
+        p.say(name, x + 14, h / 2, 28, bold: true, windows.last === w ? Ink.text : Ink.soft, max: max(40, end - x - 28))
     }
 
     // MARK: writing
