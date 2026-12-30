@@ -64,6 +64,8 @@ final class WebWindow: NSObject, WKNavigationDelegate, WKUIDelegate {
         return web
     }
 
+    /// How far away it was hung. Hung nearer it is made smaller, so that it looks the same.
+    var far: Float = 1.6
     func order(_ n: Int) { board.renderingOrder = n; face?.node.renderingOrder = n + 1; bar.node.renderingOrder = n + 1 }
 
     func close() {

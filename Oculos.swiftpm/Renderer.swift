@@ -22,6 +22,8 @@ final class Renderer {
         // How the warped pair sits on the screen. Nil for a single, full-screen picture.
         var lens: (view: CGRect, shift: Float, warp: Float)?
         var time: TimeInterval
+        /// A real page lies over the picture, and both must reach the screen in the same instant.
+        var together = false
     }
 
     let device: MTLDevice
@@ -107,6 +109,9 @@ final class Renderer {
             DispatchQueue.main.async { _ = self?.pace.drew(took) }
         }
 
+        // What was moved for this picture must be in this picture. Otherwise the things show where the last one had them,
+        // while the camera already shows the new view, and they seem to follow the iPad.
+        SCNTransaction.flush()
         let box = CGRect(x: 0, y: 0, width: tw, height: th)
         room.update(atTime: pic.time)
         if pic.showOther { other.update(atTime: pic.time) }
@@ -129,6 +134,8 @@ final class Renderer {
             room.render(withViewport: box, commandBuffer: buffer, passDescriptor: pass(colour[i], clear: false))
         }
 
+        if view.presentsWithTransaction != pic.together { view.presentsWithTransaction = pic.together }
+        var last: CAMetalDrawable?
         if let target = view.currentRenderPassDescriptor, let e = buffer.makeRenderCommandEncoder(descriptor: target) {
             e.setRenderPipelineState(final)
             var corners = Renderer.fullScreen
@@ -146,9 +153,10 @@ final class Renderer {
                 e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             }
             e.endEncoding()
-            if let d = view.currentDrawable { buffer.present(d) }
+            if let d = view.currentDrawable { if pic.together { last = d } else { buffer.present(d) } }
         }
         buffer.commit()
+        if let last { buffer.waitUntilScheduled(); last.present() }
     }
 
     private func clip(_ x: Int, _ y: Int, _ w: Int, _ h: Int, _ full: CGSize) -> MTLScissorRect {

@@ -1,0 +1,24 @@
+OCULOS MONITORES - ajudante para o Windows
+
+O que faz: cria e tira monitores virtuais quando voce toca nos botoes de tela com + e com - no Oculos.
+Precisa do Virtual Driver Control ("Driver online") e do TightVNC Server, que voce ja tem.
+
+INSTALAR, uma vez so
+1. Extraia o .zip inteiro.
+2. Abra Instalar.cmd. Nao precisa de administrador.
+   Se o Windows avisar que protegeu o computador: Mais informacoes > Executar assim mesmo.
+3. Ele passa a comecar sozinho com o Windows.
+
+SEGURANCA
+- Nao abre nenhuma porta na rede e nao usa a internet. O pedido vem pela area de transferencia que o TightVNC compartilha,
+  protegida pela senha do TightVNC.
+- So entende dois pedidos: mais um monitor e menos um monitor.
+- O texto que estava copiado volta depois. Uma imagem copiada se perde quando voce cria ou tira um monitor.
+
+LIMITES
+- Ate 8 monitores no total, contando os de verdade.
+- Ao criar ou tirar um monitor, as telas piscam por alguns segundos.
+- Os monitores virtuais ficam com escala de 100% e a direita da tela principal.
+
+Se algo falhar, mande o arquivo %LOCALAPPDATA%\OculosMonitores\diario.txt
+Para retirar: Desinstalar.cmd

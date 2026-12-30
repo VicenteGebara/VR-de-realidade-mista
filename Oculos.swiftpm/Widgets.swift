@@ -47,6 +47,8 @@ final class Widgets {
 
     private var cfg: Settings { get { Settings.shared } set { Settings.shared = newValue; Settings.shared.save() } }
     var panels: [Panel] { list.map(\.panel) }
+    /// Those that nobody is carrying.
+    var resting: [SCNNode] { list.filter { hold?.w !== $0 }.map(\.panel.node) }
     var holding: Bool { hold != nil }
     var moving: Bool { hold?.moving ?? false }
     func count(_ k: Widget.Kind) -> Int { list.filter { $0.kind == k }.count }

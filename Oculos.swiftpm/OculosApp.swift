@@ -116,10 +116,11 @@ struct HomeView: View {
         section("Vários monitores") {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Cada monitor do Windows vira uma janela ao seu redor. Se você já tem dois ligados no computador, eles aparecem sozinhos.")
-                Text("Para criar monitores que não existem, instale no Windows o Virtual Driver Control, em github.com/VirtualDrivers/Virtual-Display-Driver. Nele, escolha “Download & install” e depois quantos monitores quer. O Óculos mostra até 8 de 1920 pontos de largura ao mesmo tempo.")
-                Text("Nas Configurações do Windows, em Sistema, Tela, escolha “Estender estas telas”, deixe todas lado a lado, na mesma altura e com a mesma resolução.")
+                Text("Para criar e tirar monitores daqui, sem abrir as Configurações, instale no Windows, uma vez só, o ajudante “Oculos Monitores”. Depois use os botões de tela com + e com −, na barra da janela do computador.")
+                Text("O ajudante precisa do Virtual Driver Control. Instale no Windows o Virtual Driver Control, em github.com/VirtualDrivers/Virtual-Display-Driver. Nele, escolha “Download & install”. O Óculos mostra até 8 de 1920 pontos de largura ao mesmo tempo.")
+                Text("Nas Configurações do Windows, em Sistema, Tela, escolha “Estender estas telas”, deixe todas lado a lado. Elas podem ter tamanhos e alturas diferentes: o Óculos procura sozinho onde cada uma começa. Se uma delas ficar preta, ponha a “Escala” de todas em 100% nessa mesma página.")
                 Text("Há três formatos: normal, largo curvo e ultralargo curvo. Para ganhar mesmo mais espaço, escolha no Windows uma resolução larga (2560 × 1080) ou ultralarga (3840 × 1080 ou 5120 × 1440). O botão de panorama, na barra da janela, troca o formato.")
-                Text("Se a divisão sair errada, o botão das três telas, na barra da janela, muda o número de monitores.")
+                Text("Se a divisão sair errada, o botão das três telas, na barra da janela, troca entre o corte automático e um número de monitores iguais.")
             }.font(.footnote).foregroundStyle(.secondary)
         }
     }
