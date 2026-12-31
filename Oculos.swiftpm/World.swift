@@ -37,6 +37,9 @@ class World {
     var head = M4.moved(.zero), floor: Float = -1.2, now: TimeInterval = 0
     /// Two eyes, with the viewer on.
     var stereo = false
+    /// Half the width of the view, at one metre. Zero until the first picture. A narrow view, as with the iPad upright, puts things farther.
+    var wide: Float = 0 { didSet { if oldValue == 0, wide > 0 { putStand() } } }
+    private var narrow: Float { stereo || wide <= 0 ? 1 : max(1, min(1.6, 0.6 / wide)) }
 
     init(_ host: Host) { self.host = host; node.isHidden = true; stand.addChildNode(turner); node.addChildNode(stand) }
 
@@ -68,7 +71,7 @@ class World {
     private var spinFrom: (line: V3, span: Float?, mid: V3)?
 
     func putStand() {
-        let y = yawOf(head.forward); stand.simdPosition = around(head.origin, yaw: y - home.side, pitch: 0, home.far) + V3(0, home.up, 0)
+        let y = yawOf(head.forward); stand.simdPosition = around(head.origin, yaw: y - home.side, pitch: 0, home.far * narrow) + V3(0, home.up, 0)
         stand.simdOrientation = simd_quatf(angle: y, axis: V3(0, 1, 0)); turn()
     }
 
@@ -134,8 +137,10 @@ extension Shapes {
             }
             for j in 0..<Int32(sides) { let k = base + j * 2; idx += [k, k + 1, k + 2, k + 2, k + 1, k + 3] }
         }
-        return mesh(v, normals: n, idx)
+        return mesh(v, normals: n, uv: grain(v), idx)
     }
+    /// Where a picture of wood or stone falls on a solid thing, as if it had been cut out of one block.
+    static func grain(_ v: [V3]) -> [CGPoint] { v.map { p in let a: Float = p.x * 0.45 + p.z * 0.3 + 0.5, b: Float = p.y * 0.5 + p.z * 0.12; return CGPoint(x: CGFloat(a), y: CGFloat(b)) } }
 
     /// Rounds an outline by cutting its corners a few times.
     static func smooth(_ p: [SIMD2<Float>], _ times: Int = 2) -> [SIMD2<Float>] {

@@ -111,6 +111,22 @@ enum Shapes {
         c.cgContext.drawRadialGradient(g, startCenter: CGPoint(x: 32, y: 32), startRadius: 3, endCenter: CGPoint(x: 32, y: 32), endRadius: 32, options: [])
     }
 
+    /// A plain room with soft lamps, only to be seen in things that shine.
+    static func studio() -> UIImage {
+        let f = UIGraphicsImageRendererFormat(); f.scale = 1; f.opaque = true
+        return UIGraphicsImageRenderer(size: CGSize(width: 512, height: 256), format: f).image { r in
+            let c = r.cgContext, tones: [CGColor] = [0xd8d4e0, 0x8f8a9c, 0x55505e, 0x2e2b34].map { Ink.hex($0).cgColor }
+            let g = CGGradient(colorsSpace: nil, colors: tones as CFArray, locations: [0, 0.42, 0.55, 1])!
+            c.drawLinearGradient(g, start: .zero, end: CGPoint(x: 0, y: 256), options: [])
+            for (x, y, w, h) in [(40.0, 50.0, 90.0, 46.0), (230.0, 36.0, 60.0, 60.0), (380.0, 56.0, 100.0, 40.0)] {
+                for k in 0..<8 { // soft edges
+                    let q = CGFloat(8 - k) * 3; UIColor(white: 1, alpha: 0.2).setFill()
+                    UIBezierPath(roundedRect: CGRect(x: x, y: y, width: w, height: h).insetBy(dx: -q, dy: -q), cornerRadius: 10 + q).fill()
+                }
+            }
+        }
+    }
+
     static func sky(_ top: Int, _ low: Int, _ ground: Int, stars: Int) -> UIImage {
         let f = UIGraphicsImageRendererFormat(); f.scale = 1; f.opaque = true
         return UIGraphicsImageRenderer(size: CGSize(width: 2048, height: 1024), format: f).image { c in

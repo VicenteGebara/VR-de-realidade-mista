@@ -8,7 +8,15 @@ struct Panorama: Codable, Equatable, Sendable {
     private struct Answer: Decodable {
         struct Query: Decodable { let pages: [String: Page]? }
         struct Page: Decodable { let title: String; let index: Int?; let imageinfo: [Info]? }
-        struct Info: Decodable { let width: Int, height: Int, url: String; let thumburl: String?, descriptionurl: String?; let extmetadata: [String: Value]? }
+        struct Info: Decodable {
+            let width: Int, height: Int, url: String, thumburl: String?, descriptionurl: String?, extmetadata: [String: Value]?
+            enum Keys: String, CodingKey { case width, height, url, thumburl, descriptionurl, extmetadata }
+            // An empty list comes instead of an empty table when nothing is known about a picture.
+            init(from d: Decoder) throws {
+                let c = try d.container(keyedBy: Keys.self); width = (try? c.decode(Int.self, forKey: .width)) ?? 0; height = (try? c.decode(Int.self, forKey: .height)) ?? 0
+                url = (try? c.decode(String.self, forKey: .url)) ?? ""; thumburl = try? c.decode(String.self, forKey: .thumburl); descriptionurl = try? c.decode(String.self, forKey: .descriptionurl); extmetadata = try? c.decode([String: Value].self, forKey: .extmetadata)
+            }
+        }
         struct Value: Decodable { let text: String
             enum Keys: String, CodingKey { case value }
             init(from d: Decoder) throws { let c = try d.container(keyedBy: Keys.self); text = (try? c.decode(String.self, forKey: .value)) ?? "" }

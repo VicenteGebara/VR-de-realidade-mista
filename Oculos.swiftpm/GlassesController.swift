@@ -134,7 +134,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         scene.physicsWorld.gravity = SCNVector3(0, -7, 0)
         ambient.type = .ambient; ambient.intensity = 600
         // A plain reflection until the iPad has seen enough of the room.
-        scene.lightingEnvironment.contents = Shapes.sky(0xe8e4f0, 0x9a94a8, 0x4a4552, stars: 0)
+        scene.lightingEnvironment.contents = Shapes.studio()
         let a = SCNNode(); a.light = ambient; root.addChildNode(a)
         let s = sun; s.light = SCNLight(); s.light?.type = .directional; s.light?.intensity = 550; s.simdEulerAngles = V3(-1.1, 0.4, 0); root.addChildNode(s)
         for (i, e) in (eyes + otherEyes).enumerated() {
@@ -666,7 +666,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
     private func enterWorld(_ a: App) {
         if worlds[a] == nil, let w = make(a) { worlds[a] = w; scene.rootNode.addChildNode(w.node); w.boards.forEach { scene.rootNode.addChildNode($0.0.node) } }
         guard let w = worlds[a] else { return }
-        w.stereo = stereo; w.head = head; w.floor = floor; w.now = now; w.node.isHidden = false; w.enter(); replan()
+        w.stereo = stereo; w.head = head; w.wide = half.x == 0.65 ? 0 : half.x; w.floor = floor; w.now = now; w.node.isHidden = false; w.enter(); replan()
         soft(w.shadows); if let l = w.light { ambient.intensity = l }; becomeFirstResponder()
     }
 
@@ -729,7 +729,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
             if let d = door, !drawing, d.crossed(lastHead, head.origin) { inside.toggle(); AudioServicesPlaySystemSound(1113); toast(inside ? "Você entrou. A sala aparece de leve quando você anda." : "Você voltou para a sala.") }
         default:
             guard let w = world else { break }
-            w.head = head; w.floor = floor; w.now = now; sun.isHidden = w.fills
+            w.head = head; w.floor = floor; w.now = now; w.wide = half.x == 0.65 ? 0 : half.x; sun.isHidden = w.fills
             if holding { w.drag(head.origin, grip, dt) }
             w.step(dt)
         }

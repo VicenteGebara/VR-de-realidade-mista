@@ -27,10 +27,11 @@ final class Space: World {
         sizes = 0.15...40; pitches = -1.5...1.5; pitch = 0.42; home = (0, -0.12, 2.1)
         node.addChildNode(dome); dome.addChildNode(lines); dome.addChildNode(names); node.addChildNode(ground); node.addChildNode(wanderers)
         [system, close, table, galaxy].forEach(turner.addChildNode)
-        let l = SCNLight(); l.type = .omni; l.intensity = 1500; l.attenuationStartDistance = 0; l.attenuationEndDistance = 0; lamp.light = l; turner.addChildNode(lamp)
+        let l = SCNLight(); l.type = .omni; l.intensity = 1150; l.attenuationStartDistance = 0; l.attenuationEndDistance = 0; lamp.light = l; turner.addChildNode(lamp)
         let zone = TimeZone.current.identifier
         if let i = [("Lisbon", 1), ("Sao_Paulo", 2), ("Recife", 3), ("Buenos", 4), ("New_York", 5), ("Tokyo", 6), ("Sydney", 7)].first(where: { zone.contains($0.0) })?.1 { town = i }
         read(); makeStars(); makeSystem(); putStand(); go(.planets)
+        if CommandLine.arguments.contains("-prova") { switch UserDefaults.standard.integer(forKey: "modo") { case 1: visit("earth"); case 2: go(.sky); case 3: go(.pull); case 4: go(.galaxy); case 5: visit("saturn"); default: break } }
         let from = Date(); DispatchQueue.global(qos: .utility).async { let e = Sky.events(after: from); DispatchQueue.main.async { [weak self] in self?.events = e; self?.host.dirty() } }
     }
 
@@ -92,7 +93,7 @@ final class Space: World {
     }
 
     private static func ball(_ r: Float, _ picture: String?, _ colour: Int = 0xffffff, rough: CGFloat = 0.85) -> SCNNode {
-        let s = SCNSphere(radius: CGFloat(r)); s.segmentCount = 64; let m = Shapes.real(Ink.hex(colour), rough: rough); if let picture, let i = Kept.picture(picture) { m.diffuse.contents = i; m.diffuse.mipFilter = .linear; m.diffuse.maxAnisotropy = 4 }
+        let s = SCNSphere(radius: CGFloat(r)); s.segmentCount = 64; let m = Shapes.real(Ink.hex(colour), rough: rough); m.lightingModel = .lambert; if let picture, let i = Kept.picture(picture) { m.diffuse.contents = i; m.diffuse.mipFilter = .linear; m.diffuse.maxAnisotropy = 4 }
         s.firstMaterial = m; return SCNNode(geometry: s)
     }
 
@@ -150,7 +151,7 @@ final class Space: World {
                 // The lights of the cities only show where it is night.
                 m.shaderModifiers = [.surface: "uniform float3 sol;\nfloat3 l = normalize((scn_frame.viewTransform * float4(sol, 0.0)).xyz);\n_surface.emission.rgb *= smoothstep(0.08, -0.22, dot(normalize(_surface.normal), l)) * 1.6;"]
             }
-            let c = SCNSphere(radius: CGFloat(r * 1.008)); c.segmentCount = 96; let m = Shapes.real(.white, rough: 1); m.diffuse.contents = Kept.picture("astro_clouds"); m.blendMode = .alpha; m.writesToDepthBuffer = false; c.firstMaterial = m; let k = SCNNode(geometry: c); k.name = "clouds"; k.renderingOrder = 2; n.addChildNode(k)
+            let c = SCNSphere(radius: CGFloat(r * 1.008)); c.segmentCount = 96; let m = Shapes.real(.white, rough: 1); m.lightingModel = .lambert; m.diffuse.contents = Kept.picture("astro_clouds"); m.blendMode = .alpha; m.writesToDepthBuffer = false; c.firstMaterial = m; let k = SCNNode(geometry: c); k.name = "clouds"; k.renderingOrder = 2; n.addChildNode(k)
         }
         if let air = ["earth": 0x6fb4ff, "venus": 0xffdf9a, "mars": 0xffa878, "uranus": 0xa8f0f0, "neptune": 0x5f8cff][p.id] {
             let s = SCNSphere(radius: CGFloat(r * 1.035)); s.segmentCount = 96; let m = SCNMaterial(); m.lightingModel = .constant; m.diffuse.contents = Ink.hex(air); m.blendMode = .add; m.writesToDepthBuffer = false

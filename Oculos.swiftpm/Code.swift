@@ -248,14 +248,14 @@ final class Studio: World {
             }
             return
         }
-        p.fill(CGRect(x: 20, y: 98, width: 960, height: 720), Ink.hex(0x0e0f14), 26); let tall: CGFloat = 46, x0: CGFloat = 92, first = self.script.col > 50 ? self.script.col - 50 : 0
+        p.fill(CGRect(x: 20, y: 98, width: 960, height: 720), Ink.hex(0x0e0f14), 26); let tall: CGFloat = 46, x0: CGFloat = 92, cols = max(20, Int(870 / w)), first = self.script.col > cols - 3 ? self.script.col - cols + 3 : 0
         for k in 0..<Studio.rows where self.top + k < self.script.lines.count {
             let i = self.top + k, y = 112 + CGFloat(k) * tall, l = self.script.lines[i], here = i == self.script.row, cut = here ? first : 0
             // Pointing at a line puts the mark there; the nearest third of it is near enough, arrows do the rest.
             for q in 0..<12 { let a = CGRect(x: q == 0 ? 20 : x0 + CGFloat(q) * w * 4.5, y: y, width: q == 0 ? x0 - 20 + w * 4.5 : w * 4.5, height: tall); if p.area("e\(k)-\(q)", a, { self.script.place(i, q == 0 ? 0 : cut + Int(Double(q) * 4.5 + 2)); self.keys.panel.away = false; self.follow() }) { p.fill(CGRect(x: a.minX + (q == 0 ? x0 - 20 : 0), y: y + 4, width: 3, height: tall - 8), Ink.soft, 1) } }
             if here { p.fill(CGRect(x: 28, y: y, width: 944, height: tall), Ink.hex(0x23263a, 0.6), 10) }
             p.say("\(i + 1)", 60, y + tall / 2, 20, .centre, Ink.hex(0x6a6f80)); var x = x0
-            for (s, tone) in Script.paint(String(l.dropFirst(cut).prefix(54))) {
+            for (s, tone) in Script.paint(String(l.dropFirst(cut).prefix(cols))) {
                 let c: Int = switch tone { case .plain: 0xe6e3ee; case .word: 0xc4a6ff; case .text: 0xa5e075; case .number: 0xffc46b; case .note: 0x7d8496; case .own: 0x5fe3f2 }
                 (s as NSString).draw(at: CGPoint(x: x, y: y + 6), withAttributes: [.font: mono, .foregroundColor: Ink.hex(c)]); x += CGFloat(s.count) * w
             }

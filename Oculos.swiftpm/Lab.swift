@@ -24,10 +24,10 @@ final class Lab: World {
     private func go(_ m: Mode) {
         wipe(); mode = m; size = 1; yaw = 0; pitch = 0; clock = 0; running = true; picked = nil; keys.panel.away = true; apart = 0; apartNow = 0
         switch m {
-        case .graph: home = (0, -0.22, 1.25); pitch = 0.25; yaw = 0.5; buildGraph()
-        case .engine: home = (0, -0.2, 0.95); pitch = 0.15; yaw = 0.6; buildEngine()
-        case .gears: home = (0, -0.05, 0.95); buildGears()
-        case .bridge: home = (0, -0.18, 1.3); pitch = 0.15; yaw = 0.3; buildBridge()
+        case .graph: home = (0, -0.2, 1.6); pitch = 0.25; yaw = 0.5; buildGraph()
+        case .engine: home = (0, -0.18, 1.1); pitch = 0.15; yaw = 0.6; buildEngine()
+        case .gears: home = (0, -0.05, 1.15); buildGears()
+        case .bridge: home = (0, -0.18, 1.6); pitch = 0.15; yaw = 0.3; buildBridge()
         case .arms: home = (0, 0.1, 1.5); buildArms()
         case .charges: home = (0, -0.05, 1.2); buildCharges()
         case .shot: home = (0, -0.3, 1.7); buildShot()
@@ -102,7 +102,7 @@ final class Lab: World {
 
     private var formula = (try? Formula("sin(3r - 2t) / (r + 1)")) ?? (try! Formula("x")), writing = "sin(3r - 2t) / (r + 1)", wrong = "", reachX = 5.0, tall = 1.0, graph = SCNNode(), graphAt: Double = -1, probe = SCNNode(), probeText = "", probeSaid = ""
     private static let samples: [(String, String)] = [("Onda na água", "sin(3r - 2t) / (r + 1)"), ("Duas fontes", "sin(5sqrt((x-2)^2+y^2)-4t)/3 + sin(5sqrt((x+2)^2+y^2)-4t)/3"), ("Sela", "(x^2 - y^2) / 8"), ("Montanha", "3 exp(-r^2 / 4)"), ("Caixa de ovos", "sin(x) cos(y)"), ("Sela de macaco", "(x^3 - 3x y^2) / 40"), ("Cone", "r"), ("Campo de ondas", "sin(x + t) + cos(2y - t) / 2")]
-    private static let n = 72, side: Float = 0.8
+    private static let n = 90, side: Float = 0.8
 
     private func buildGraph() {
         graph = SCNNode(); stage.addChildNode(graph); let s = Lab.side / 2, m = Shapes.paint(Ink.hex(0x8fa3c8))
@@ -145,7 +145,7 @@ final class Lab: World {
             } }
             let colours = SCNGeometrySource(data: col.withUnsafeBufferPointer { Data(buffer: $0) }, semantic: .color, vectorCount: col.count, usesFloatComponents: true, componentsPerVector: 4, bytesPerComponent: 4, dataOffset: 0, dataStride: 16)
             let g = SCNGeometry(sources: [SCNGeometrySource(vertices: v.map { SCNVector3($0) }), SCNGeometrySource(normals: nor.map { SCNVector3($0) }), colours], elements: [SCNGeometryElement(indices: idx, primitiveType: .triangles)])
-            let old = graph.geometry?.firstMaterial; if let old { g.firstMaterial = old } else { let m = Shapes.real(.white, metal: 0.1, rough: 0.35, clear: 0.5); m.isDoubleSided = true; g.firstMaterial = m }; graph.geometry = g
+            let old = graph.geometry?.firstMaterial; if let old { g.firstMaterial = old } else { let m = Shapes.real(.white, metal: 0, rough: 0.6); m.isDoubleSided = true; g.firstMaterial = m }; graph.geometry = g
         }
         // What is pointed at tells its place and height.
         probe.isHidden = true; probeText = ""
@@ -204,7 +204,7 @@ final class Lab: World {
             }
             add(Shapes.plate(Shapes.round(0.02, 36), Shapes.round(0.006, 36), thick: 0.016), darkSteel, to: c, at: V3(-0.24, 0, 0), turn: simd_quatf(angle: .pi / 2, axis: V3(0, 1, 0))); stage.addChildNode(c); cams.append(c)
         }
-        blockN = part("bloco", "Bloco", "O corpo do motor. Aqui aparece como vidro. Em volta dos cilindros corre água para tirar o calor."); let glass = Shapes.real(Ink.hex(0x9fc4e8), rough: 0.08, clear: 1); glass.transparency = 0.16; glass.blendMode = .alpha; glass.writesToDepthBuffer = false; glass.isDoubleSided = true
+        blockN = part("bloco", "Bloco", "O corpo do motor. Aqui aparece como vidro. Em volta dos cilindros corre água para tirar o calor."); let glass = Shapes.real(Ink.hex(0x9fc4e8), rough: 0.25); glass.transparency = 0.07; glass.blendMode = .alpha; glass.writesToDepthBuffer = false; glass.isDoubleSided = false
         for i in 0..<4 { add(Shapes.plate(Shapes.round(0.0445, 56), Shapes.round(0.0395, 56), thick: 0.115, soft: true), glass, to: blockN, at: V3(x(i), 0.155, 0), turn: alongZ) }; add(box(0.42, 0.012, 0.11), glass, to: blockN, at: V3(0, 0.215, 0)); blockN.castsShadow = false; blockN.childNodes.forEach { $0.castsShadow = false; $0.renderingOrder = 6 }; stage.addChildNode(blockN)
         turn = 0; stage.simdPosition = V3(0, -0.06, 0); moveEngine(0)
     }

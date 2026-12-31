@@ -18,7 +18,7 @@ enum Staunton {
                 }
                 for i in 0..<m { idx.append(Int32(b.loadUnaligned(fromByteOffset: at + n * 6 + i * 2, as: UInt16.self))) }
             }
-            at += n * 6 + m * 2; out.append(Shapes.mesh(v, normals: soft(v, idx), idx))
+            at += n * 6 + m * 2; out.append(Shapes.mesh(v, normals: soft(v, idx), uv: Shapes.grain(v), idx))
         }
         return out
     }
@@ -109,10 +109,11 @@ final class ChessTable: World {
     // MARK: coming and going
 
     override func enter() {
-        home = (0, -0.42, 0.85); sizes = 0.35...12; pitches = 0...1.25; size = 1; pitch = stereo ? 0.12 : 0.2
+        home = (0, -0.36, 0.95); sizes = 0.35...12; pitches = 0...1.25; size = 1; pitch = stereo ? 0.3 : 0.38
         shapes = Staunton.build(); turner.addChildNode(board); turner.addChildNode(gone); turner.addChildNode(marks); turner.addChildNode(ghost)
         if let d = UserDefaults.standard.data(forKey: "xadrez"), let k = try? JSONDecoder().decode(Kept2.self, from: d), let g = ChessGame(text: k.game) { game = g; two = k.two; level = k.level; black = k.black; look = k.look }
         if black, !two { yaw = .pi }
+        if CommandLine.arguments.contains("-prova") { look = UserDefaults.standard.integer(forKey: "modo") }
         dress(); putStand(); reply(); judgeNow()
     }
     override func leave() { save(); mind.cancel(); judge.cancel(); turnOf += 1 }
@@ -425,7 +426,7 @@ final class ChessTable: World {
     }
 
     private func resize(_ k: Float) {
-        size = k; home = k > 5 ? (0, floor - head.origin.y + 0.03, 2.4) : k > 2 ? (0, -0.75, 1.5) : (0, -0.42, 0.85); if k > 5 { pitch = 0 }; putStand()
+        size = k; home = k > 5 ? (0, floor - head.origin.y + 0.03, 2.4) : k > 2 ? (0, -0.75, 1.5) : (0, -0.36, 0.95); if k > 5 { pitch = 0 }; putStand()
     }
 
     private func settings(_ p: Panel) {
