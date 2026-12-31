@@ -23,6 +23,8 @@ final class Panel {
     private(set) var buttons: [Button] = []
     var hot: String? { didSet { if hot != oldValue { stale = true } } }
     var stale = true
+    /// Put away by its own app.
+    var away = false
     private(set) var picture: UIImage?
     private let width: Float, back: UIColor?, radius: CGFloat, paint: @MainActor (Panel) -> Void
     private let material = SCNMaterial()

@@ -4,17 +4,45 @@ on:
     branches: [claude/teste-de-compilacao]
 permissions:
   contents: read
+concurrency:
+  group: compilar
+  cancel-in-progress: true
 jobs:
   ipad:
     runs-on: macos-26
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - name: Compilar
+      - name: Compilar para iPad
         working-directory: Oculos.swiftpm
         run: |
-          xcodebuild -version; swift --version
-          set -o pipefail
           xcodebuild -scheme Oculos -destination 'generic/platform=iOS' -derivedDataPath /tmp/dd CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build > /tmp/log.txt 2>&1 || falhou=1
-          grep -E "error:|\*\* BUILD" /tmp/log.txt | sort -u | head -60
-          [ -z "$falhou" ] || { tail -40 /tmp/log.txt; exit 1; }
+          grep -E "error:|\*\* BUILD" /tmp/log.txt | sort -u | head -80
+          [ -z "$falhou" ] || exit 1
+  telas:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar para o simulador
+        working-directory: Oculos.swiftpm
+        run: |
+          xcodebuild -scheme Oculos -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/dd CODE_SIGNING_ALLOWED=NO build > /tmp/log.txt 2>&1 || falhou=1
+          grep -E "error:|\*\* BUILD" /tmp/log.txt | sort -u | head -80
+          [ -z "$falhou" ] || exit 1
+      - name: Abrir cada tela
+        run: |
+          find /tmp/dd/Build/Products -maxdepth 3 -name "*.app"
+          APP=$(find /tmp/dd/Build/Products -maxdepth 3 -name "*.app" | head -1); ID=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$APP/Info.plist"); echo "$ID"; ls "$APP"
+          DEV=$(xcrun simctl list devices available | grep -E "iPad (Pro|Air)" | head -1 | grep -oE "[0-9A-F-]{36}"); xcrun simctl boot $DEV; xcrun simctl bootstatus $DEV -b > /dev/null
+          xcrun simctl install $DEV "$APP"; mkdir -p telas
+          for t in $(cat Oculos.swiftpm/../telas.txt); do
+            c=${t%%:*}; v=${t##*:}; [ "$v" = "$c" ] && v=NO
+            xcrun simctl launch --terminate-running-process $DEV "$ID" -cena $c -visor $v -prova 1 > /dev/null || echo "nao abriu $t"
+            sleep 14; xcrun simctl io $DEV screenshot telas/$c-$v.png > /dev/null 2>&1
+            xcrun simctl spawn $DEV launchctl list | grep -q "$ID" && echo "$t aberto" || echo "$t FECHOU"
+          done
+          find ~/Library/Logs/DiagnosticReports -name "Oculos*" -exec head -c 6000 {} \; || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: telas, path: telas, retention-days: 3 }

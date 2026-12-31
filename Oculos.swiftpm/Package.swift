@@ -12,8 +12,8 @@ let package = Package(
             targets: ["AppModule"],
             bundleIdentifier: "app.oculos.visor",
             teamIdentifier: "",
-            displayVersion: "2.5.2",
-            bundleVersion: "21",
+            displayVersion: "3.0",
+            bundleVersion: "22",
             appIcon: .asset("AppIcon"),
             accentColor: .presetColor(.purple),
             supportedDeviceFamilies: [.pad],
@@ -32,6 +32,6 @@ let package = Package(
         )
     ],
     targets: [
-        .executableTarget(name: "AppModule", path: ".")
+        .executableTarget(name: "AppModule", path: ".", resources: [.process("Resources")])
     ]
 )

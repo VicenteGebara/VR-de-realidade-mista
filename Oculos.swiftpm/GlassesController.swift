@@ -6,7 +6,7 @@ import UIKit
 
 /// The glasses themselves: follows the head and hands, runs the menu and the apps, and hands the picture to the renderer.
 final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDelegate {
-    enum App: String { case lobby, cubes, video, paint, orb, portal, ball, chem, cine }
+    enum App: String { case lobby, cubes, video, paint, orb, portal, ball, chem, cine, chess, space, body, travel, gallery, lab, code, files }
     enum Sheet { case none, assistant, settings, widgets, pad }
     enum Source { case hand, touch }
 
@@ -23,6 +23,10 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
     private lazy var desk = Desk(stereo: stereo)
     private let widgets = Widgets(), photos = PhotoPicker()
     private let reticle = SCNNode(), wait = SCNNode()
+
+    private let host = Host()
+    private var worlds: [App: World] = [:], menuPage = 0, lookAt: String?
+    private var world: World? { worlds[app] }
 
     // MARK: state
     private var cfg: Settings { get { Settings.shared } set { Settings.shared = newValue } }
@@ -104,7 +108,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
     }
 
     /// Reflections of the real room cost a lot, so they only run while there is something to reflect them.
-    private var shiny: Bool { app == .cubes || app == .chem || app == .ball }
+    private var shiny: Bool { app == .cubes || app == .chem || app == .ball || world.map { !$0.fills } ?? false }
 
     /// Turns the depth or the reflections on or off without losing the room.
     private func replan() {
@@ -115,7 +119,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
 
     private func stop() { remember(true); remembering = false; Logins.save(); desk.closeAll(); session.pause(); sounds.stop(); film.close(); assistant.hush(); UIApplication.shared.isIdleTimerDisabled = false; screen.isPaused = true }
     private func leave() { stop(); close() }
-    @objc private func slept() { remember(true); Logins.save(); film.pause(); sounds.stop(); orbs.pause(); football.pause(); assistant.hush(); desk.hearing = false; desk.drop(cancel: true); widgets.drop(cancel: true); release(); touches = [] }
+    @objc private func slept() { remember(true); Logins.save(); film.pause(); sounds.stop(); orbs.pause(); football.pause(); world?.pause(); assistant.hush(); desk.hearing = false; desk.drop(cancel: true); widgets.drop(cancel: true); release(); touches = [] }
 
     func session(_ s: ARSession, didFailWithError e: Error) {
         cfg.room = false; dirty()
@@ -156,6 +160,8 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         let ring = SCNTorus(ringRadius: 0.011, pipeRadius: 0.0014); ring.firstMaterial = overlay(.white); reticle.geometry = ring; reticle.renderingOrder = 200; root.addChildNode(reticle)
         wait.renderingOrder = 201; root.addChildNode(wait)
         panels.forEach { root.addChildNode($0.node) }
+        host.owner = self; host.toast = { [weak self] in self?.toast($0, $1) }; host.dirty = { [weak self] in self?.dirty() }; host.hear = { [weak self] in self?.hear($0, $1) }
+        host.knock = { [weak self] in self?.sounds.knock($0, at: $1, volume: $2) }; host.say = { [weak self] in self?.assistant.say($0) }
         orbs.changed = { [weak self] in self?.dirty() }
     }
 
@@ -175,8 +181,8 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
             head = f.camera.viewMatrix(for: side).inverse
             single = f.camera.projectionMatrix(for: side, viewportSize: size, zNear: 0.01, zFar: 100)
             renderer.take(f, head: head); watch(f.camera.trackingState)
-            if app != .cine, let l = f.lightEstimate { ambient.intensity += (max(250, min(1100, l.ambientIntensity * 0.6)) - ambient.intensity) * 0.05 }
-            if cfg.hands { tracker.look(f, two: app == .cubes || desk.moving || desk.keys && HandTracker.canMeasure) }
+            if app != .cine, world?.light == nil, let l = f.lightEstimate { ambient.intensity += (max(250, min(1100, l.ambientIntensity * 0.6)) - ambient.intensity) * 0.05 }
+            if cfg.hands { tracker.look(f, two: app == .cubes || world != nil || desk.moving || desk.keys && HandTracker.canMeasure) }
             if app == .ball { feet.look(f, head: head, floor: floor) }
             if now > planesAt { planesAt = now + 0.8; reflect(f); surfaces.update(f.anchors.compactMap { $0 as? ARPlaneAnchor }, head: head.origin.y) }
         } else if !ARWorldTrackingConfiguration.isSupported { head = M4.moved(.zero) }
@@ -184,7 +190,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         if !started, frame != nil || !ARWorldTrackingConfiguration.isSupported { begin() }
         let step = simd_distance(head.origin, lastHead); moving += (step / dt - moving) * 0.1
 
-        darkRoom.isHidden = (cfg.room && !inside) || inside || app == .video || app == .cine; darkRoom.simdPosition = V3(0, floor, 0); ground.simdPosition = V3(0, floor - 0.1, 0)
+        darkRoom.isHidden = (cfg.room && !inside) || inside || fills; darkRoom.simdPosition = V3(0, floor, 0); ground.simdPosition = V3(0, floor - 0.1, 0)
         ground.physicsBody?.resetTransform()
         useHands(dt); useApps(dt); layout(dt); aim(dt)
         if let f = frame, waiting == nil { pins.step(desk.resting + widgets.resting, session, f, now) }
@@ -197,7 +203,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         for t in tags { t.0.refresh() }
 
         let lens = stereo ? pair(size) : nil
-        let picture = Renderer.Picture(eyes: makeEyes(single, lens), room: cfg.room && app != .video && app != .cine, inside: inside, door: app == .portal ? door?.corners ?? [] : [],
+        let picture = Renderer.Picture(eyes: makeEyes(single, lens), room: cfg.room && !fills, inside: inside, door: app == .portal ? door?.corners ?? [] : [],
                                        ghost: inside && moving > 0.12 ? 0.22 : 0, showOther: app == .portal && (door != nil || inside), lens: lens, time: now, together: desk.live(on: v) != nil)
         renderer.draw(picture, in: v); lastHead = head.origin
         if now > memoryAt { memoryAt = now + 3; remember(); if wantRoom { keepWall() } }
@@ -322,7 +328,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
     private func useHands(_ dt: Float) {
         if !cfg.hands, !tracker.hands.isEmpty { tracker.clear() }
         let hands = tracker.hands
-        for (i, v) in handViews.enumerated() { v.show(i < hands.count ? hands[i] : nil, skeleton: app != .video && (app != .cine || barShown || menu || sheet != .none || desksShown)) }
+        for (i, v) in handViews.enumerated() { v.show(i < hands.count ? hands[i] : nil, skeleton: app != .video && !(world?.fills ?? false) && (app != .cine || barShown || menu || sheet != .none || desksShown)) }
         let h = hands.first; shape.read(h?.shape, dt)
         // Only the palm brings the lilac button, never the back of the hand.
         let ok = h.map { $0.open && $0.facing > 0.4 && !$0.pinch && angle($0.palm - head.origin, head.forward) < 0.32 && !cubes.holding && !chemistry.holding && source == nil } ?? false
@@ -440,13 +446,14 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         case .chem: if !chemistry.take(from: head.origin, reachLine, slack: s == .hand ? 0.12 : 0.04, hand: handFar) { swallowed = true }; dirty()
         case .cine: swallowed = true; if !choosing { barUntil = barShown ? 0 : now + 6; dirty() }
         case .lobby: swallowed = true; if scan { nameThing(pointer) }
-        default: break
+        default: if let w = world { swallowed = !w.press(head.origin, grip) }
         }
     }
 
     private func act(_ b: Panel.Button) { AudioServicesPlaySystemSound(1104); b.act(); dirty(); rest() }
 
     private func release() {
+        world?.drop()
         desk.drop(); widgets.drop(); fist = false
         if cubes.drop() || chemistry.drop() { dirty() }; painting.end()
         if drawing, !outline.isEmpty { finishDoor() }
@@ -460,6 +467,16 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
     }
     /// How far the holding hand is from the head, or nil for a finger on the screen.
     private var handFar: Float? { source == .hand ? tracker.hands.first.map { simd_distance($0.tips, head.origin) } : stereo ? 0.5 : nil }
+    /// Everything that holds, for the larger apps.
+    private var grip: Grip {
+        var g = Grip(line: reachLine, hand: handFar)
+        if source == .hand, let a = tracker.hands.first {
+            let j = head.inverse.direction(a.joints[9] - a.joints[0]); g.roll = atan2(j.y, j.x)
+            if tracker.hands.count > 1, tracker.hands[1].pinch { let b = tracker.hands[1].tips; g.other = simd_normalize(b - head.origin); g.span = simd_distance(a.tips, b) }
+        } else if touches.count > 1 { let a = ray(touches[0]), b = ray(touches[1]); g.line = a; g.other = b; g.span = simd_distance(a, b) }
+        return g
+    }
+    private var fills: Bool { app == .video || app == .cine || world?.fills ?? false }
     private var penPoint: V3 { if source == .hand, let h = tracker.hands.first { return h.tips }; return head.origin + pointer * 1.1 }
 
     /// No choice by looking until the head has moved on a new board.
@@ -479,6 +496,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
             let k = dwell / (tracker.hands.isEmpty ? 1.3 : 2.2)
             if k >= 1 { act(o.1) } else if k > 0.2 { arc(k) }
         }
+        lookInWorld(dt, d, f == nil && usable)
         reticle.isHidden = !(stereo || !tracker.hands.isEmpty && touches.isEmpty) || (app == .video || app == .cine && !barShown && !desksShown) && !menu && sheet == .none && f == nil
         let page = f == nil && desksShown && !menu && sheet == .none ? desk.find(from: head.origin, d) : nil
         pointAndWait(dt, d, b, page)
@@ -490,7 +508,18 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         let v = head.inverse.direction(d), size = view.bounds.size
         cursor.isHidden = page == nil || desk.live(on: view) == nil || !touches.isEmpty || tracker.hands.isEmpty || v.z > -0.01
         if !cursor.isHidden { cursor.center = CGPoint(x: CGFloat(v.x / -v.z / half.x * 0.5 + 0.5) * size.width, y: CGFloat(0.5 - v.y / -v.z / half.y * 0.5) * size.height); cursor.backgroundColor = Ink.hex(0x5fe3f2, CGFloat(still.part) * 0.8) }
-        wait.isHidden = still.part <= 0.15 && (dwell <= 0 || over == nil || !stereo); wait.simdPosition = p; wait.simdOrientation = look; wait.simdScale = V3(repeating: far / 1.2)
+        wait.isHidden = still.part <= 0.15 && (dwell <= 0.2 || over == nil && lookAt == nil || !stereo); wait.simdPosition = p; wait.simdOrientation = look; wait.simdScale = V3(repeating: far / 1.2)
+    }
+
+    /// The larger apps show what is pointed at. In the viewer, looking at it for a while chooses it.
+    private func lookInWorld(_ dt: Float, _ d: V3, _ free: Bool) {
+        guard let w = world else { lookAt = nil; return }
+        let open = free && !menu && sheet == .none && !(desksShown && desk.find(from: head.origin, d) != nil)
+        let id = w.hover(head.origin, open && source == nil && (stereo || !tracker.hands.isEmpty) ? d : nil)
+        if id != lookAt { lookAt = id; if over == nil { dwell = 0 } }
+        guard stereo, cfg.dwell, over == nil, source == nil, id != nil, tracker.hands.isEmpty else { return }
+        dwell += dt; let k = dwell / 1.6
+        if k >= 1 { dwell = -1; if w.press(head.origin, Grip(line: d)) { w.drop() } } else if k > 0.2 { arc(k) }
     }
 
     private func small(_ p: Panel?) -> Widget? { widgets.list.first { $0.panel === p } }
@@ -504,9 +533,12 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
     }
 
     /// Windows stay out of the apps that fill the whole view.
-    private var desksShown: Bool { app == .cine ? desk.onScreen != nil && !choosing : !desk.isEmpty && (app == .lobby || app == .cubes || app == .paint || app == .chem) }
+    private var desksShown: Bool { app == .cine ? desk.onScreen != nil && !choosing : !desk.isEmpty && roomy }
 
-    private var widgetsShown: Bool { [.lobby, .cubes, .paint, .chem].contains(app) && !(desk.full != nil && desksShown) }
+    /// The apps that leave the room free for windows and widgets.
+    private var roomy: Bool { [.lobby, .cubes, .paint, .chem].contains(app) || world.map { !$0.fills } ?? false }
+
+    private var widgetsShown: Bool { roomy && !(desk.full != nil && desksShown) }
 
     /// A real wall along a line, as far as the iPad knows the room.
     /// How far away the first real thing along a line is, as far as the iPad knows.
@@ -544,7 +576,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
 
     private func open(_ s: Site, _ address: URL? = nil) {
         if app == .cine, s == .youtube { showPage(s); return }
-        if ![.lobby, .cubes, .paint, .chem].contains(app) { open(.lobby) }
+        if !roomy { open(.lobby) }
         menu = false; sheet = .none; let first = desk.isEmpty; desk.open(s, address, head: head)
         if s == .computer { toast("Pinça clica. Pinça parada é o botão direito. Dois dedos rolam a página.", 6) } else if first { toast("Pinça escolhe, punho fechado leva a janela, dois dedos rolam a página.", 6) }
         dirty(); rest()
@@ -568,7 +600,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
     private func open(_ a: App) {
         if a == app, a != .orb { menu = false; sheet = .none; dirty(); return }
         release(); if app == .orb { orbs.leave() }; if app == .video || app == .cine { film.pause(); Assistant.share() }; if app == .cine { leaveCinema() }; if app == .portal { inside = false; door = nil; drawing = false; sketch.clear(); frameNode.geometry = nil }
-        cutting = false; catalogue = false; cubes.select(nil)
+        cutting = false; catalogue = false; cubes.select(nil); leaveWorld()
         let people = app == .ball || a == .ball; if app == .ball { football.leave(); endLesson(); feet.clear() }
         app = a; if people, ARWorldTrackingConfiguration.isSupported { session.run(plan()) } else { replan() }
         menu = false; sheet = .none; yaw = yawOf(head.forward); anchor = head.origin
@@ -580,15 +612,43 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         case .portal: plainDoor()
         case .ball: if !cfg.room { cfg.room = true; cfg.save() }
         case .chem: if chemistry.isEmpty { chemistry.restart(head: head, floor: floor) }
-        default: break
+        default: enterWorld(a)
         }
         dirty(); rest()
+    }
+
+    private func make(_ a: App) -> World? {
+        switch a {
+        case .chess: return ChessTable(host)
+        default: return nil
+        }
+    }
+
+    private func enterWorld(_ a: App) {
+        if worlds[a] == nil, let w = make(a) { worlds[a] = w; scene.rootNode.addChildNode(w.node); w.boards.forEach { scene.rootNode.addChildNode($0.0.node) } }
+        guard let w = worlds[a] else { return }
+        w.stereo = stereo; w.head = head; w.floor = floor; w.now = now; w.node.isHidden = false; w.enter(); replan()
+        soft(w.shadows); if let l = w.light { ambient.intensity = l }
+    }
+
+    /// The app that was open is put away. Its models go with it, because they take much memory.
+    private func leaveWorld() {
+        guard let w = world else { return }
+        w.drop(); w.leave(); w.node.isHidden = true; w.boards.forEach { $0.0.shown = false; $0.0.node.removeFromParentNode() }
+        w.node.removeFromParentNode(); worlds[app] = nil; soft(false); ambient.intensity = 600; sun.isHidden = false
+    }
+
+    /// Soft shadows, only in the apps that are made for them.
+    private func soft(_ on: Bool) {
+        guard let l = sun.light else { return }
+        l.castsShadow = on; l.shadowMode = .forward; l.shadowRadius = 5; l.shadowSampleCount = 12; l.shadowMapSize = CGSize(width: 1536, height: 1536)
+        l.shadowColor = UIColor(white: 0, alpha: 0.5); l.automaticallyAdjustsShadowProjection = true; l.maximumShadowDistance = 8
     }
 
     private func useApps(_ dt: Float) {
         let keep = app == .lobby || app == .cubes || app == .paint
         cubes.node.isHidden = !keep; painting.node.isHidden = !keep; orbs.node.isHidden = app != .orb; film.node.isHidden = app != .video && (app != .cine || desk.onScreen != nil); frameNode.isHidden = app != .portal
-        chemistry.node.isHidden = app != .chem; surfaces.node.isHidden = app == .video || app == .cine || app == .orb || inside
+        chemistry.node.isHidden = app != .chem; surfaces.node.isHidden = fills || app == .orb || inside
         football.ground.isHidden = app != .ball; if app != .ball { football.node.isHidden = true }
         let holding = source != nil && !swallowed
         if source != nil, desk.holding {
@@ -628,7 +688,11 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         case .portal:
             if drawing, holding { let p = penPoint; sketch.ink = 5; sketch.draw(p, head: head.origin); if outline.last.map({ simd_distance($0, p) > 0.012 }) ?? true { outline.append(p) } }
             if let d = door, !drawing, d.crossed(lastHead, head.origin) { inside.toggle(); AudioServicesPlaySystemSound(1113); toast(inside ? "Você entrou. A sala aparece de leve quando você anda." : "Você voltou para a sala.") }
-        default: break
+        default:
+            guard let w = world else { break }
+            w.head = head; w.floor = floor; w.now = now; sun.isHidden = w.fills
+            if holding { w.drag(head.origin, grip, dt) }
+            w.step(dt)
         }
     }
 
@@ -885,6 +949,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
     private func order(_ said: String) -> String? {
         let t = said.lowercased().folding(options: .diacriticInsensitive, locale: Locale(identifier: "pt-BR")).filter { !".,!?".contains($0) }.trimmingCharacters(in: .whitespaces)
         func has(_ p: String) -> Bool { t.range(of: p, options: .regularExpression) != nil }
+        if let w = world, let did = w.heard(t) { sheet = .none; return did }
         if has("volume|\\bsom\\b|mudo"), has("aument|sub[ai]|abaix|baix|diminu|volume|mudo|tir"), !has("^(por favor |claude )*(pesquis|procur|busc)") {
             volume.begin(); var to = volume.level
             if let r = t.range(of: "[0-9]+", options: .regularExpression), let n = Float(t[r]) { to = n / 100 }
@@ -920,6 +985,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         guard has("^(por favor |claude )*(abr|va |ir |vamos|quero|mostr|lig|deslig|desenh|faz|crie|criar|coloq|coloca|limp|apag|desfaz|fech|recentr|centraliz|escane|para |pare|toc|volt|inici|comec|jog|trein|mont|pint|muda|troc|menu|nov|recort|copi|guard|esquec|conect|assist)"), t.split(separator: " ").count < 10 else { return nil }
         let off = has("^(por favor |claude )*(deslig|fech|para |pare)"), ok = "Pronto: \(said)"
         func go(_ a: App) -> String { open(a); return ok }
+        if has("xadrez") { sheet = .none; return go(.chess) }
         if let s = Stream.all.first(where: { !$0.keys.isEmpty && has($0.keys) }) {
             if off { desk.windows.filter { $0.stream?.id == s.id }.forEach(desk.close); if app == .cine { choose() }; return ok }
             tune(s); return "Abrindo: \(s.name)" }
@@ -1008,7 +1074,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
 
     private func dirty() { panels.forEach { $0.stale = true } }
     private func toast(_ t: String, _ s: TimeInterval = 4) { note = t; noteUntil = CACurrentMediaTime() + s; noteP.stale = true }
-    private func recentre() { yaw = yawOf(head.forward); anchor = head.origin; desk.recentre(head); widgets.recentre(head); if app == .cine { sit() }; if app == .portal, !drawing { plainDoor() }; if app == .ball { football.place(head, floor: floor) } }
+    private func recentre() { yaw = yawOf(head.forward); anchor = head.origin; desk.recentre(head); widgets.recentre(head); if let w = world { w.head = head; w.recentre() }; if app == .cine { sit() }; if app == .portal, !drawing { plainDoor() }; if app == .ball { football.place(head, floor: floor) } }
     private func setScan(_ on: Bool) { scan = on; surfaces.marks = on; if on { toast(surfaces.count == 0 ? "Mova-se devagar pela sala." : "Superfícies encontradas: \(surfaces.count). No Lobby, escolha um objeto para identificar.") } }
     private func newThing(_ k: Things.Kind) {
         var p = around(head.origin, yaw: yawOf(head.forward) + .random(in: -0.3...0.3), pitch: 0, .random(in: 0.9...1.3)); p.y = max(floor + 0.3, head.origin.y - 0.1)
@@ -1060,6 +1126,13 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         startP.shown = free && app == .orb && orbs.state != .play; hud.shown = free && app == .orb && orbs.state == .play; downP.shown = free && (stereo || !cfg.hands || now < downUntil)
         ballP.shown = free && app == .ball && lesson != .look && (!football.running || football.paused); scoreP.shown = app == .ball && football.running
         noteP.shown = now < noteUntil
+        for (p, e) in world?.boards ?? [] {
+            p.shown = free && !p.away
+            if e == .centre { hang(p, 0, 0.02, 1.7); continue }
+            if stereo { if e == .low { hang(p, 0, -0.45, 1.6) } else { hang(p, e == .left ? 0.55 : -0.55, 0.02, 1.65) }; continue }
+            let d: Float = 1.5, k = ui, tall = p.wide * Float(p.size.height / p.size.width)
+            if e == .low { lock(p, 0, -half.y * d + (tall / 2 + 0.03) * k, d, k) } else { let x = half.x * d - (p.wide / 2 + 0.03) * k; lock(p, e == .left ? -x : x, 0, d, k) }
+        }
 
         hang(appsP, 0, 0.19, 1.8); hang(dock, 0, -0.235, 1.7); hang(closeP, 0.11, -0.37, 1.65); hang(gearP, 0, -0.37, 1.65); hang(exitP, -0.11, -0.37, 1.65)
         hang(assistP, 0, 0.03, 1.7); hang(setP, 0, 0.03, 1.7); hang(widP, 0, 0.03, 1.7); hang(padP, 0, 0.03, 1.7); hang(pickP, 0, 0.03, 1.8); hang(startP, 0, 0.02, 1.8); hang(ballP, 0, 0.02, 1.8); hang(catP, 0, 0.02, 1.8); hang(hud, 0, 0.46, 1.9)
@@ -1088,32 +1161,35 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
 
     // MARK: the boards
 
-    private var panels: [Panel] { widgets.panels + desk.bars + [desk.keysP, exitP, appsP, dock, closeP, gearP, downP, palmP, assistP, setP, widP, padP, pickP, paintP, cubeP, thingP, portP, chemP, catP, infoP, filmP, cineP, startP, ballP, scoreP, hud, noteP, volume.dial] }
+    private var panels: [Panel] { widgets.panels + desk.bars + [desk.keysP, exitP, appsP, dock, closeP, gearP, downP, palmP, assistP, setP, widP, padP, pickP, paintP, cubeP, thingP, portP, chemP, catP, infoP, filmP, cineP, startP, ballP, scoreP, hud] + (world?.boards.map { $0.0 } ?? []) + [noteP, volume.dial] }
     private static let list: [(App, String, String, Int, String)] = [
         (.lobby, "Lobby", "house.fill", 0x33427c, "Sua sala, sem nada aberto"), (.cubes, "Cubos", "cube.transparent", 0xb9721b, "Pegue, jogue e empilhe objetos"),
         (.video, "Vídeo 360", "pano.fill", 0xa02445, "Vídeos 360, VR180 e filmes 3D"), (.paint, "Pintura no ar", "paintbrush.pointed.fill", 0x5a2fa6, "Desenhe no espaço com os dedos"),
         (.orb, "Orb Rush", "bolt.fill", 0x1f838b, "Acerte os orbes quando chegarem aos anéis"), (.portal, "Portal", "door.left.hand.open", 0x2b2b84, "Uma porta para outro mundo"),
         (.cine, "Cinema", "popcorn.fill", 0x8f1d2c, "Streamings e seus filmes numa tela gigante"),
-        (.ball, "Futebol", "soccerball", 0x2c7a45, "Partida ou treino, chutando com os pés"), (.chem, "Química", "atom", 0x6a3fb0, "Junte átomos e forme moléculas")]
+        (.ball, "Futebol", "soccerball", 0x2c7a45, "Partida ou treino, chutando com os pés"), (.chem, "Química", "atom", 0x6a3fb0, "Junte átomos e forme moléculas"),
+        (.chess, "Xadrez 3D", "crown.fill", 0x5b4632, "Contra a máquina ou a dois, com análise")]
 
     private lazy var appsP = Panel(CGSize(width: 1390, height: 950), width: 1.6, back: UIColor(red: 0.26, green: 0.235, blue: 0.28, alpha: 0.72), radius: 70) { [unowned self] p in
         var info = "Escolha um app"
-        for (i, a) in Self.list.enumerated() {
-            let x = 175 + CGFloat(i % 5) * 260, y = 124 + CGFloat(i / 5) * 262
-            if p.area(a.0.rawValue, CGRect(x: x - 126, y: y - 104, width: 252, height: 244), { self.open(a.0) }) { info = a.4; p.fill(CGRect(x: x - 118, y: y - 98, width: 236, height: 232), UIColor(red: 0.82, green: 0.78, blue: 0.88, alpha: 0.3), 34) }
-            p.fill(CGRect(x: x - 66, y: y - 66, width: 132, height: 132), Ink.hex(a.3), 34); p.icon(a.2, x, y, 58, .white); p.say(a.1, x, y + 98, 33, .centre, bold: true)
-            if app == a.0 { p.fill(CGRect(x: x - 5, y: y + 121, width: 10, height: 10), Ink.text, 5) }
+        let hold = 15, all = Self.list.count + Site.menu.count + 1, pages = (all + hold - 1) / hold; if self.menuPage >= pages { self.menuPage = 0 }
+        let from = self.menuPage * hold
+        @MainActor func tile(_ n: Int, _ id: String, _ name: String, _ icon: String, _ colour: Int, _ help: String, _ on: Bool, _ act: @escaping @MainActor () -> Void) {
+            guard n >= from, n < from + hold else { return }
+            let k = n - from, x = 175 + CGFloat(k % 5) * 260, y = 124 + CGFloat(k / 5) * 254
+            if p.area(id, CGRect(x: x - 126, y: y - 104, width: 252, height: 240), act) { info = help; p.fill(CGRect(x: x - 118, y: y - 98, width: 236, height: 230), UIColor(red: 0.82, green: 0.78, blue: 0.88, alpha: 0.3), 34) }
+            p.fill(CGRect(x: x - 66, y: y - 66, width: 132, height: 132), Ink.hex(colour), 34); p.icon(icon, x, y, 58, .white); p.say(name, x, y + 98, 33, .centre, bold: true, max: 240)
+            if on { p.fill(CGRect(x: x - 5, y: y + 121, width: 10, height: 10), Ink.text, 5) }
         }
-        for (i, s) in Site.menu.enumerated() {
-            // They follow on from the apps.
-            let n = Self.list.count + i, x = 175 + CGFloat(n % 5) * 260, y = 124 + CGFloat(n / 5) * 262
-            if p.area("w" + s.rawValue, CGRect(x: x - 126, y: y - 104, width: 252, height: 244), { self.open(s) }) { info = s.help; p.fill(CGRect(x: x - 118, y: y - 98, width: 236, height: 232), UIColor(red: 0.82, green: 0.78, blue: 0.88, alpha: 0.3), 34) }
-            p.fill(CGRect(x: x - 66, y: y - 66, width: 132, height: 132), Ink.hex(s.colour), 34); p.icon(s.icon, x, y, 58, .white); p.say(s.name, x, y + 98, 33, .centre, bold: true)
+        for (i, a) in Self.list.enumerated() { tile(i, a.0.rawValue, a.1, a.2, a.3, a.4, app == a.0) { self.open(a.0) } }
+        for (i, s) in Site.menu.enumerated() { tile(Self.list.count + i, "w" + s.rawValue, s.name, s.icon, s.colour, s.help, false) { self.open(s) } }
+        tile(all - 1, "widgets", "Widgets", "square.grid.2x2.fill", 0x7a5a1e, "Relógio, tempo, notas e mais, presos na sala", false) { self.menu = false; self.sheet = .widgets }
+        if pages > 1 {
+            p.pill("prev", "", CGRect(x: 40, y: 854, width: 150, height: 78), icon: "chevron.left", px: 34) { self.menuPage = (self.menuPage + pages - 1) % pages }
+            p.pill("next", "", CGRect(x: 1200, y: 854, width: 150, height: 78), icon: "chevron.right", px: 34) { self.menuPage = (self.menuPage + 1) % pages }
+            for i in 0..<pages { p.fill(CGRect(x: 695 - CGFloat(pages) * 14 + CGFloat(i) * 28, y: 922, width: 12, height: 12), i == self.menuPage ? Ink.lilac : Ink.hot, 6) }
         }
-        let wx: CGFloat = 175 + 4 * 260, wy: CGFloat = 124 + 2 * 262
-        if p.area("widgets", CGRect(x: wx - 126, y: wy - 104, width: 252, height: 244), { self.menu = false; self.sheet = .widgets }) { info = "Relógio, tempo, notas e mais, presos na sala"; p.fill(CGRect(x: wx - 118, y: wy - 98, width: 236, height: 232), UIColor(red: 0.82, green: 0.78, blue: 0.88, alpha: 0.3), 34) }
-        p.fill(CGRect(x: wx - 66, y: wy - 66, width: 132, height: 132), Ink.hex(0x7a5a1e), 34); p.icon("square.grid.2x2.fill", wx, wy, 58, .white); p.say("Widgets", wx, wy + 98, 33, .centre, bold: true)
-        p.say(info, 695, 896, 31, .centre, Ink.hex(0xd6d0de))
+        p.say(info, 695, 890, 31, .centre, Ink.hex(0xd6d0de), max: 960)
     }
 
     private lazy var dock = Panel(CGSize(width: 1264, height: 236), width: 1.55, radius: 118) { [unowned self] p in
