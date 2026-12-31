@@ -1,4 +1,5 @@
 import AVFoundation
+import ModelIO
 import PDFKit
 import SceneKit
 import SceneKit.ModelIO
@@ -57,7 +58,7 @@ final class Drawer: World, UIDocumentPickerDelegate {
         case .text: if let d = try? Data(contentsOf: u) { words_ = String(String(decoding: d, as: UTF8.self).prefix(200_000)); wordPage = 0; viewP.away = false }
         case .model:
             busy = true; Task { @MainActor [weak self] in
-                let s = await Task.detached(priority: .userInitiated) { Box(try? SCNScene(url: u)) }.value.scene; guard let self, mine == ticket else { return }; busy = false
+                let s = await Task.detached(priority: .userInitiated) { Box(Drawer.model(u)) }.value.scene; guard let self, mine == ticket else { return }; busy = false
                 guard let s else { host.toast("Não consegui abrir este modelo.", 3); return }
                 let n = SCNNode(); s.rootNode.childNodes.forEach(n.addChildNode); let (a, b) = n.boundingBox, lo = V3(a), hi = V3(b), d = hi - lo, k = 0.55 / max(1e-5, max(d.x, max(d.y, d.z))); n.simdScale = V3(repeating: k); n.simdPosition = (lo + hi) * (-0.5 * k); show.addChildNode(n)
                 n.enumerateChildNodes { q, _ in q.animationKeys.forEach { q.animationPlayer(forKey: $0)?.play() } }; viewP.away = false; host.dirty()
@@ -65,6 +66,13 @@ final class Drawer: World, UIDocumentPickerDelegate {
         case .other: host.toast("Este tipo de arquivo não abre aqui. Dá para mandar para outro app.", 4)
         }
         host.dirty()
+    }
+    nonisolated private static func model(_ u: URL) -> SCNScene? {
+        if ["stl", "ply", "abc"].contains(u.pathExtension.lowercased()) {
+            let a = MDLAsset(url: u); guard a.count > 0 else { return nil }; let s = SCNScene(mdlAsset: a)
+            s.rootNode.enumerateChildNodes { n, _ in if let g = n.geometry { let m = SCNMaterial(); m.lightingModel = .physicallyBased; m.diffuse.contents = UIColor(white: 0.75, alpha: 1); m.roughness.contents = 0.4; m.isDoubleSided = true; g.materials = [m] } }; return s
+        }
+        return try? SCNScene(url: u)
     }
     private struct Box: @unchecked Sendable { let scene: SCNScene?; init(_ s: SCNScene?) { scene = s } }
 

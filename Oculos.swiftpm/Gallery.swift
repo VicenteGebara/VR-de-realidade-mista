@@ -33,7 +33,10 @@ enum Pictures {
             let m = data.converting(toDepthDataType: kCVPixelFormatType_DisparityFloat32).depthDataMap; CVPixelBufferLockBaseAddress(m, .readOnly); defer { CVPixelBufferUnlockBaseAddress(m, .readOnly) }
             guard let base = CVPixelBufferGetBaseAddress(m) else { continue }
             let mw = CVPixelBufferGetWidth(m), mh = CVPixelBufferGetHeight(m), row = CVPixelBufferGetBytesPerRow(m); var out = [Float](repeating: 0, count: w * h)
-            for y in 0..<h { for x in 0..<w { let v = base.load(fromByteOffset: (y * (mh - 1) / max(1, h - 1)) * row + (x * (mw - 1) / max(1, w - 1)) * 4, as: Float.self); out[y * w + x] = v.isFinite ? v : 0 } }
+            for y in 0..<h {
+                let line: Int = (y * (mh - 1) / max(1, h - 1)) * row
+                for x in 0..<w { let across: Int = x * (mw - 1) / max(1, w - 1); let v: Float = base.load(fromByteOffset: line + across * 4, as: Float.self); out[y * w + x] = v.isFinite ? v : 0 }
+            }
             let all = out.sorted(), lo = all[all.count / 50], hi = all[all.count * 49 / 50]; guard hi - lo > 0.01 else { return nil }
             return out.map { max(0, min(1, ($0 - lo) / (hi - lo))) }
         }

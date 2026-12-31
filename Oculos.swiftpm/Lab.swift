@@ -135,8 +135,13 @@ final class Lab: World {
             for j in 0...n { for i in 0...n { h[j * (n + 1) + i] = height(Float(i) * d - s, Float(j) * d - s) } }
             func at(_ i: Int, _ j: Int) -> Float { let q = h[max(0, min(n, j)) * (n + 1) + max(0, min(n, i))]; return q.isFinite ? q : 0 }
             for j in 0...n { for i in 0...n {
-                let y = h[j * (n + 1) + i], ok = y.isFinite && abs(y) < 0.6; v.append(V3(Float(i) * d - s, ok ? y : 0, Float(j) * d - s)); nor.append(simd_normalize(V3(at(i - 1, j) - at(i + 1, j), 2 * d, at(i, j - 1) - at(i, j + 1))))
-                let c = max(0, min(1, (ok ? y : 0) / 0.5 + 0.5)); col.append(Lab.heat(c)); if i < n, j < n { let q = [y, h[j * (n + 1) + i + 1], h[(j + 1) * (n + 1) + i], h[(j + 1) * (n + 1) + i + 1]]; if q.allSatisfy({ $0.isFinite && abs($0) < 0.6 }) { let k = Int32(j * (n + 1) + i), r = k + Int32(n + 1); idx += [k, r, k + 1, k + 1, r, r + 1] } }
+                let c0 = j * (n + 1) + i, y = h[c0], ok = y.isFinite && abs(y) < 0.6, flat: Float = ok ? y : 0
+                v.append(V3(Float(i) * d - s, flat, Float(j) * d - s))
+                let nx: Float = at(i - 1, j) - at(i + 1, j), nz: Float = at(i, j - 1) - at(i, j + 1); nor.append(simd_normalize(V3(nx, 2 * d, nz)))
+                let warm: Float = flat * 2 + 0.5; col.append(Lab.heat(max(0, min(1, warm))))
+                guard i < n, j < n else { continue }
+                let q: [Float] = [y, h[c0 + 1], h[c0 + n + 1], h[c0 + n + 2]]
+                if q.allSatisfy({ $0.isFinite && abs($0) < 0.6 }) { let k = Int32(c0), r = k + Int32(n + 1); idx += [k, r, k + 1, k + 1, r, r + 1] }
             } }
             let colours = SCNGeometrySource(data: col.withUnsafeBufferPointer { Data(buffer: $0) }, semantic: .color, vectorCount: col.count, usesFloatComponents: true, componentsPerVector: 4, bytesPerComponent: 4, dataOffset: 0, dataStride: 16)
             let g = SCNGeometry(sources: [SCNGeometrySource(vertices: v.map { SCNVector3($0) }), SCNGeometrySource(normals: nor.map { SCNVector3($0) }), colours], elements: [SCNGeometryElement(indices: idx, primitiveType: .triangles)])

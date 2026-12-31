@@ -12,17 +12,30 @@ final class Halo {
 
     init() {
         [main, soft, inside].forEach { $0.readsFromDepthBuffer = false }
-        func arc(_ r: Float, _ from: Float, _ to: Float, _ w: Float) -> SCNGeometry? { Shapes.tube((0...max(3, Int((to - from) * 14))).map { let k = max(3, Int((to - from) * 14)), a = from + (to - from) * Float($0) / Float(k); return V3(cos(a), sin(a), 0) * r }, w, sides: 6) }
+        func arc(_ r: Float, _ from: Float, _ to: Float, _ w: Float) -> SCNGeometry? {
+            let k = max(3, Int((to - from) * 14)), one = (to - from) / Float(k); var p: [V3] = []
+            for i in 0...k { let a: Float = from + one * Float(i); p.append(V3(r * cos(a), r * sin(a), 0)) }
+            return Shapes.tube(p, w, sides: 6)
+        }
+        let ticks: [(Float, Float)] = (0..<36).map { i in let a = Float(i) * 0.1745; return (a, a + 0.06) }
         // Every ring is made of pieces of a circle, each ring its own.
-        let plan: [(Float, [(Float, Float)], Float, V3, Float, Bool)] = [
-            (0.118, [(0.1, 2.6), (3.0, 4.1), (4.4, 6.1)], 0.0011, V3(0, 0, 1), 0.35, false), (0.104, (0..<36).map { (Float($0) * 0.1745, Float($0) * 0.1745 + 0.06) }, 0.0024, V3(0, 0, -1), 0.22, true),
-            (0.088, [(0, 1.3), (2.1, 3.4), (4.2, 5.5)], 0.0016, V3(0.25, 0.1, 1), -0.8, false), (0.074, [(0.4, 5.6)], 0.0009, V3(1, 0.3, 0.2), 0.9, true), (0.066, [(0, 6.2832)], 0.0007, V3(0.2, 1, 0.1), -0.7, false)]
+        var plan: [(Float, [(Float, Float)], Float, V3, Float, Bool)] = []
+        plan.append((0.118, [(0.1, 2.6), (3.0, 4.1), (4.4, 6.1)], 0.0011, V3(0, 0, 1), 0.35, false))
+        plan.append((0.104, ticks, 0.0024, V3(0, 0, -1), 0.22, true))
+        plan.append((0.088, [(0, 1.3), (2.1, 3.4), (4.2, 5.5)], 0.0016, V3(0.25, 0.1, 1), -0.8, false))
+        plan.append((0.074, [(0.4, 5.6)], 0.0009, V3(1, 0.3, 0.2), 0.9, true))
+        plan.append((0.066, [(0, 6.2832)], 0.0007, V3(0.2, 1, 0.1), -0.7, false))
         for (r, cuts, w, axis, speed, second) in plan {
             let n = SCNNode(); for (a, b) in cuts { if let g = arc(r, a, b, w) { g.firstMaterial = second ? soft : main; n.addChildNode(SCNNode(geometry: g)) } }
             n.childNodes.forEach { $0.renderingOrder = 120; $0.castsShadow = false }; let flat = n.flattenedClone(); flat.renderingOrder = 120; flat.castsShadow = false; node.addChildNode(flat); rings.append((flat, simd_normalize(axis), speed))
         }
         // Points on a ball, spread evenly.
-        var v: [V3] = [], idx: [Int32] = []; for i in 0..<220 { let y = 1 - 2 * (Float(i) + 0.5) / 220, a = Float(i) * 2.39996, q = (1 - y * y).squareRoot(), c = V3(cos(a) * q, y, sin(a) * q) * 0.05, u = simd_normalize(simd_cross(c, V3(0.3, 1, 0.2))) * 0.0009, w = simd_normalize(simd_cross(c, u)) * 0.0009, k = Int32(v.count); v += [c - u - w, c + u - w, c + u + w, c - u + w]; idx += [k, k + 1, k + 2, k, k + 2, k + 3] }
+        var v: [V3] = [], idx: [Int32] = []; let tiny: Float = 0.0009
+        for i in 0..<220 {
+            let y: Float = 1 - (Float(i) + 0.5) / 110, a: Float = Float(i) * 2.39996, q: Float = (1 - y * y).squareRoot()
+            let c = V3(cos(a) * q, y, sin(a) * q) * 0.05, u: V3 = simd_normalize(simd_cross(c, V3(0.3, 1, 0.2))) * tiny, w: V3 = simd_normalize(simd_cross(c, u)) * tiny, k = Int32(v.count)
+            v.append(c - u - w); v.append(c + u - w); v.append(c + u + w); v.append(c - u + w); idx += [k, k + 1, k + 2, k, k + 2, k + 3]
+        }
         let g = Shapes.mesh(v, idx); g.firstMaterial = inside; dots.geometry = g; dots.renderingOrder = 121; dots.castsShadow = false; node.addChildNode(dots)
         let s = SCNSphere(radius: 0.02); s.segmentCount = 32; let glow = Shapes.paint(Ink.hex(0x9ff4ff), alpha: 0.5, add: true); glow.readsFromDepthBuffer = false; s.firstMaterial = glow; core.geometry = s; core.renderingOrder = 122; core.castsShadow = false; node.addChildNode(core)
         for i in 0..<28 { let a = Float(i) / 28 * 2 * .pi, b = SCNBox(width: 0.0022, height: 0.012, length: 0.001, chamferRadius: 0); b.firstMaterial = main; let n = SCNNode(geometry: b); n.simdPosition = V3(cos(a), sin(a), 0) * 0.13; n.simdOrientation = simd_quatf(angle: a - .pi / 2, axis: V3(0, 0, 1)); n.renderingOrder = 120; n.castsShadow = false; node.addChildNode(n); bars.append(n) }

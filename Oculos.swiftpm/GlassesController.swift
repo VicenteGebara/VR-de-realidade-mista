@@ -1242,7 +1242,11 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
 
     // MARK: the boards
 
-    private var panels: [Panel] { widgets.panels + desk.bars + [desk.keysP, exitP, appsP, dock, closeP, gearP, downP, palmP, assistP, setP, widP, padP, pickP, paintP, cubeP, thingP, portP, chemP, catP, infoP, filmP, cineP, startP, ballP, scoreP, hud] + (world?.boards.map { $0.0 } ?? []) + [noteP, volume.dial] }
+    private var panels: [Panel] {
+        var all: [Panel] = widgets.panels; all += desk.bars; let mine: [Panel] = [desk.keysP, exitP, appsP, dock, closeP, gearP, downP, palmP, assistP, setP, widP, padP, pickP, paintP, cubeP, thingP, portP, chemP, catP, infoP, filmP, cineP, startP, ballP, scoreP, hud]; all += mine
+        if let w = world { for b in w.boards { all.append(b.0) } }
+        all.append(noteP); all.append(volume.dial); return all
+    }
     private static let list: [(App, String, String, Int, String)] = [
         (.lobby, "Lobby", "house.fill", 0x33427c, "Sua sala, sem nada aberto"), (.cubes, "Cubos", "cube.transparent", 0xb9721b, "Pegue, jogue e empilhe objetos"),
         (.video, "Vídeo 360", "pano.fill", 0xa02445, "Vídeos 360, VR180 e filmes 3D"), (.paint, "Pintura no ar", "paintbrush.pointed.fill", 0x5a2fa6, "Desenhe no espaço com os dedos"),
