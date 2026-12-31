@@ -46,8 +46,7 @@ struct HomeView: View {
                 monitorsPart
                 widgetsPart
                 windowsPart
-                padPart
-                helpPart
+                Group { padPart; newPart; helpPart; creditPart }
                 Text("Ande só em espaço livre e plano, longe de escadas e vidro, com alguém por perto. Pare se sentir enjoo.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
@@ -130,6 +129,7 @@ struct HomeView: View {
                 Text("O ajudante precisa do Virtual Driver Control. Instale no Windows o Virtual Driver Control, em github.com/VirtualDrivers/Virtual-Display-Driver. Nele, escolha “Download & install”. O Óculos mostra até 8 de 1920 pontos de largura ao mesmo tempo.")
                 Text("Nas Configurações do Windows, em Sistema, Tela, escolha “Estender estas telas”, deixe todas lado a lado. Elas podem ter tamanhos e alturas diferentes: o Óculos procura sozinho onde cada uma começa. Se uma delas ficar preta, ponha a “Escala” de todas em 100% nessa mesma página.")
                 Text("Há três formatos: normal, largo curvo e ultralargo curvo. Para ganhar mesmo mais espaço, escolha no Windows uma resolução larga (2560 × 1080) ou ultralarga (3840 × 1080 ou 5120 × 1440). O botão de panorama, na barra da janela, troca o formato.")
+                Text("Celular Android: com um app servidor de VNC nele, como o droidVNC-NG, com senha de até 8 letras, escreva acima o endereço do celular no lugar do computador. iPhone e iPad não deixam outro app receber a tela deles por este caminho.")
                 Text("Se a divisão sair errada, o botão das três telas, na barra da janela, troca entre o corte automático e um número de monitores iguais.")
             }.font(.footnote).foregroundStyle(.secondary)
         }
@@ -151,6 +151,28 @@ struct HomeView: View {
             Button(cleared ? "Contas apagadas" : "Sair das contas das janelas") {
                 Logins.forget { cleared = true }
             }.disabled(cleared)
+        }
+    }
+
+    private var newPart: some View {
+        section("Os apps da versão 3") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Em quase todos, uma mão gira, e duas mãos trazem para perto e aumentam. Na tela, um dedo e dois dedos fazem o mesmo.")
+                Text("• Xadrez 3D: contra o iPad, em vários níveis, ou contra outra pessoa. Tem dica, análise, histórico e desfazer.")
+                Text("• Corpo humano: camadas, sistemas, busca por nome, desmontar e um jogo de perguntas. É para estudo, não para uso médico.")
+                Text("• Planetário: planetas na posição de hoje, eclipses, o céu da sua cidade e uma mesa de gravidade.")
+                Text("• Viagens: fotos em 360° do Wikimedia Commons. Precisa de internet. O lugar que você procura é enviado para lá.")
+                Text("• Galeria: fotos espaciais, retratos com profundidade, 360°, panoramas e vídeos espaciais das suas Fotos.")
+                Text("• Laboratório: gráficos 3D, motor, engrenagens, ponte, pêndulo, cargas, lançamento e medir a sala.")
+                Text("• Programação: escreva em JavaScript e veja o resultado em 3D. O botão Claude escreve ou corrige o programa, e usa a sua chave.")
+                Text("• Arquivos: traga PDFs, músicas, vídeos e modelos 3D. • Invasão: um jogo que acontece na sua sala.")
+            }
+        }
+    }
+
+    private var creditPart: some View {
+        section("Créditos") {
+            Text("Corpo humano: Z-Anatomy, baseado em BodyParts3D, CC BY-SA 4.0, com menos detalhes e nomes traduzidos. Planetas: Solar System Scope, CC BY 4.0. Estrelas: HYG Database v4.2, CC BY-SA 4.0. Viagens: Wikimedia Commons, com autor e licença em cada foto. Previsão do tempo: Open-Meteo, CC BY 4.0. As demais formas e paisagens foram feitas para o Óculos.").font(.footnote).foregroundStyle(.secondary)
         }
     }
 
@@ -191,7 +213,7 @@ struct HomeView: View {
                 .textFieldStyle(.roundedBorder).autocorrectionDisabled()
                 .onChange(of: shortcuts) { _, v in Settings.shared.shortcuts = Outside.names(v); Settings.shared.save() }
             VStack(alignment: .leading, spacing: 6) {
-                Text("No menu de dentro, “iPad” muda o brilho e o volume, abre outros apps e roda seus atalhos.")
+                Text("No menu de dentro, “iPad” abre a Central de controle, que muda o brilho e o volume, abre outros apps e roda seus atalhos.")
                 Text("Crie os atalhos no app Atalhos da Apple: eles ligam o Wi-Fi, o Não Perturbe, a luz da casa e muito mais. Se a última ação for “Abrir App: Óculos”, você volta para cá sozinho.")
                 Text("O iPadOS não deixa nenhum app tocar nos botões de outro app. Para usar o iPad inteiro sem as mãos, a Apple tem o Controle por Voz, em Ajustes, Acessibilidade.")
             }.font(.footnote).foregroundStyle(.secondary)

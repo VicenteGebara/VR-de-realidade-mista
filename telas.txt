@@ -1,1 +1,1 @@
-chess body space travel gallery lab lab:NO:1 lab:NO:2 lab:NO:3 lab:NO:5 code files cine lobby chess:YES lab:YES:1
+chess body space gallery lab lab:NO:1 lab:NO:2 lab:NO:3 lab:NO:5 code files drones cine:NO:1 lobby:NO:9 lobby:NO:8 lobby:NO:7 lobby:NO:6 lobby:NO:5 chess:YES lab:YES:1

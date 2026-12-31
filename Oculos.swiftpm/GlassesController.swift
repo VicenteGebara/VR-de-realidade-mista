@@ -56,7 +56,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
     private var floor: Float { surfaces.floor ?? -cfg.tall }
     private var ui: Float { (stereo ? 1 : min(1, half.y / 0.72, half.x / 0.72)) * [1, 1.13, 1.27][max(0, min(2, cfg.grow ?? 0))] }
     private var patience: Float { [0.65, 1, 1.8][max(0, min(2, cfg.patience ?? 1))] }
-    private let halo = Halo(); private var easy = false, told: String?, toldAt: TimeInterval = 0
+    private let halo = Halo(), tiles = Tiles(); private var easy = false, told: String?, toldAt: TimeInterval = 0
 
     init(stereo: Bool, close: @escaping () -> Void) { self.stereo = stereo; self.close = close; super.init(nibName: nil, bundle: nil) }
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -161,7 +161,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         desk.click = { AudioServicesPlaySystemSound(1104) }
         let ring = SCNTorus(ringRadius: 0.011, pipeRadius: 0.0014); ring.firstMaterial = overlay(.white); reticle.geometry = ring; reticle.renderingOrder = 200; root.addChildNode(reticle)
         wait.renderingOrder = 201; root.addChildNode(wait)
-        Ink.strong = cfg.strong ?? false; panels.forEach { root.addChildNode($0.node) }; root.addChildNode(halo.node)
+        Ink.strong = cfg.strong ?? false; panels.forEach { root.addChildNode($0.node) }; root.addChildNode(halo.node); appsP.node.addChildNode(tiles.node)
         assistant.finished = { [weak self] in guard let self else { return }; dirty(); if cfg.talk ?? false, sheet == .assistant, !thinking, !assistant.listening, !spoken.isEmpty { listen() } }
         host.owner = self; host.toast = { [weak self] in self?.toast($0, $1) }; host.dirty = { [weak self] in self?.dirty() }; host.hear = { [weak self] in self?.hear($0, $1) }
         host.knock = { [weak self] in self?.sounds.knock($0, at: $1, volume: $2) }; host.say = { [weak self] in self?.assistant.say($0) }
@@ -222,7 +222,11 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
             if a < b * 0.93 { toast("O Óculos está numa janela. Aumente-a até ocupar o iPad inteiro.", 10); return }
         }
         if !stereo { toast("Mova o iPad devagar para ele conhecer a sala.") }
-        if let s = UserDefaults.standard.string(forKey: "cena"), let a = App(rawValue: s) { open(a) }
+        if let s = UserDefaults.standard.string(forKey: "cena"), let a = App(rawValue: s) {
+            open(a)
+            if a == .lobby { switch UserDefaults.standard.integer(forKey: "modo") { case 9: menu = true; case 8: menu = true; menuPage = 1; case 7: sheet = .assistant; case 6: sheet = .pad; case 5: easy = true; sheet = .settings; default: break }; dirty() }
+            if a == .cine, UserDefaults.standard.integer(forKey: "modo") == 1 { dress(.lake); chosen(); barUntil = now + 60 }
+        }
     }
 
     // MARK: what comes back
@@ -1212,7 +1216,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
 
         hang(appsP, 0, 0.19, 1.8); hang(dock, 0, -0.235, 1.7); hang(closeP, 0.11, -0.37, 1.65); hang(gearP, 0, -0.37, 1.65); hang(exitP, -0.11, -0.37, 1.65)
         hang(assistP, 0, -0.07, 1.7); hang(setP, 0, 0.03, 1.7); hang(widP, 0, 0.03, 1.7); hang(padP, 0, 0.03, 1.7); hang(pickP, 0, 0.03, 1.8); hang(startP, 0, 0.02, 1.8); hang(ballP, 0, 0.02, 1.8); hang(catP, 0, 0.02, 1.8); hang(hud, 0, 0.46, 1.9)
-        halo.node.isHidden = !assistP.shown
+        halo.node.isHidden = !assistP.shown; if appsP.shown { tiles.step(dt, hot: appsP.hot) }
         if assistP.shown {
             let at = around(anchor, yaw: yaw, pitch: 0.27 * ui, 1.65); halo.node.simdPosition = at; halo.node.simdOrientation = facing(from: at, to: anchor); halo.node.simdScale = V3(repeating: ui * 1.25)
             halo.step(dt, assistant.listening ? .listen : thinking ? .think : assistant.speaking ? .speak : .rest, level: assistant.level)
@@ -1263,14 +1267,15 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         (.drones, "Invasão", "scope", 0x8a2f4a, "Máquinas invadem a sua sala")]
 
     private lazy var appsP = Panel(CGSize(width: 1390, height: 950), width: 1.6, back: UIColor(red: 0.26, green: 0.235, blue: 0.28, alpha: 0.72), radius: 70) { [unowned self] p in
-        var info = "Escolha um app"
+        var info = "Escolha um app", solid: [Tiles.Item] = []
         let hold = 15, all = Self.list.count + Site.menu.count + 1, pages = (all + hold - 1) / hold; if self.menuPage >= pages { self.menuPage = 0 }
         let from = self.menuPage * hold
         @MainActor func tile(_ n: Int, _ id: String, _ name: String, _ icon: String, _ colour: Int, _ help: String, _ on: Bool, _ act: @escaping @MainActor () -> Void) {
             guard n >= from, n < from + hold else { return }
             let k = n - from, x = 175 + CGFloat(k % 5) * 260, y = 124 + CGFloat(k / 5) * 254
             if p.area(id, CGRect(x: x - 126, y: y - 104, width: 252, height: 240), act) { info = help; p.fill(CGRect(x: x - 118, y: y - 98, width: 236, height: 230), UIColor(red: 0.82, green: 0.78, blue: 0.88, alpha: 0.3), 34) }
-            p.fill(CGRect(x: x - 66, y: y - 66, width: 132, height: 132), Ink.hex(colour), 34); p.icon(icon, x, y, 58, .white); p.say(name, x, y + 98, 33, .centre, bold: true, max: 240)
+            let unit: Float = 1.6 / 1390; solid.append(Tiles.Item(id: id, icon: icon, colour: colour, at: SIMD2((Float(x) - 695) * unit, (475 - Float(y)) * unit)))
+            p.say(name, x, y + 98, 33, .centre, bold: true, max: 240)
             if on { p.fill(CGRect(x: x - 5, y: y + 121, width: 10, height: 10), Ink.text, 5) }
         }
         for (i, a) in Self.list.enumerated() { tile(i, a.0.rawValue, a.1, a.2, a.3, a.4, app == a.0) { self.open(a.0) } }
@@ -1281,7 +1286,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
             p.pill("next", "", CGRect(x: 1200, y: 854, width: 150, height: 78), icon: "chevron.right", px: 34) { self.menuPage = (self.menuPage + 1) % pages }
             for i in 0..<pages { p.fill(CGRect(x: 695 - CGFloat(pages) * 14 + CGFloat(i) * 28, y: 922, width: 12, height: 12), i == self.menuPage ? Ink.lilac : Ink.hot, 6) }
         }
-        p.say(info, 695, 890, 31, .centre, Ink.hex(0xd6d0de), max: 960)
+        self.tiles.show(solid); p.say(info, 695, 890, 31, .centre, Ink.hex(0xd6d0de), max: 960)
     }
 
     private lazy var dock = Panel(CGSize(width: 1264, height: 236), width: 1.55, radius: 118) { [unowned self] p in
