@@ -19,7 +19,7 @@ jobs:
           grep -E "error:|\*\* BUILD" /tmp/log.txt | sort -u | head -80
           [ -z "$falhou" ] || exit 1
   telas:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 30
     strategy: { fail-fast: false, matrix: { parte: [0, 1, 2] } }
     concurrency: { group: "telas-${{ matrix.parte }}", cancel-in-progress: true }
@@ -28,6 +28,7 @@ jobs:
       - name: Compilar para o simulador
         working-directory: Oculos.swiftpm
         run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
           xcodebuild -scheme Oculos -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/dd CODE_SIGNING_ALLOWED=NO build > /tmp/log.txt 2>&1 || falhou=1
           grep -E "error:|\*\* BUILD" /tmp/log.txt | sort -u | head -80
           [ -z "$falhou" ] || exit 1
