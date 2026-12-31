@@ -260,7 +260,7 @@ final class Spatial {
     @available(iOS 17.2, *)
     init?(_ p: AVPlayer) {
         let s = AVVideoOutputSpecification(tagCollections: [.stereoscopicForVideoOutput()])
-        s.defaultOutputSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferMetalCompatibilityKey as String: true]
+        if #available(iOS 18.0, *) { s.defaultOutputSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferMetalCompatibilityKey as String: true] }
         let o = AVPlayerVideoOutput(specification: s); p.videoOutput = o; output = o; player = p
         guard let device else { return nil }
         CVMetalTextureCacheCreate(nil, nil, device, nil, &cache); if cache == nil { return nil }
