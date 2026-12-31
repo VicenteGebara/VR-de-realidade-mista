@@ -1,1 +1,1 @@
-drones:NO:1 drones:NO:20 drones:YES:1
+drones:NO:1 drones:YES:1 lobby:NO:9
