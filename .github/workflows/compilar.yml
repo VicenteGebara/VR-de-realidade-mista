@@ -21,7 +21,7 @@ jobs:
   telas:
     runs-on: macos-15
     timeout-minutes: 30
-    strategy: { fail-fast: false, matrix: { parte: [0, 1, 2] } }
+    strategy: { fail-fast: false, matrix: { parte: [18, 26] } }
     concurrency: { group: "telas-${{ matrix.parte }}", cancel-in-progress: true }
     steps:
       - uses: actions/checkout@v4
@@ -37,13 +37,13 @@ jobs:
           find /tmp/dd/Build/Products -maxdepth 3 -name "*.app"
           APP=$(find /tmp/dd/Build/Products -maxdepth 3 -name "*.app" | head -1); ID=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$APP/Info.plist"); echo "$ID"; ls "$APP"
           B="$APP/Oculos.debug.dylib"; [ -f "$B" ] || B="$APP/Oculos"; echo "LIGA"; otool -L "$B" | grep -v "System/Library" ; nm -um "$B" | grep swiftWebKit | head; xcrun simctl list runtimes
-          DEV=$(xcrun simctl list devices available | grep -E "iPad (Pro|Air)" | head -1 | grep -oE "[0-9A-F-]{36}"); xcrun simctl boot $DEV; xcrun simctl bootstatus $DEV -b > /dev/null
+          DEV=$(xcrun simctl list devices available | awk '/^-- /{ok=($0 ~ /iOS ${{ matrix.parte }}\./)} ok' | grep -E "iPad (Pro|Air)" | head -1 | grep -oE "[0-9A-F-]{36}"); xcrun simctl boot $DEV; xcrun simctl bootstatus $DEV -b > /dev/null
           xcrun simctl install $DEV "$APP"; mkdir -p telas
-          for t in $(tr ' ' '\n' < telas.txt | awk 'NF && (NR-1)%3==${{ matrix.parte }}'); do
+          for t in $(cat telas.txt); do
             IFS=: read c v m <<< "$t"; v=${v:-NO}
             xcrun simctl launch --terminate-running-process $DEV "$ID" -cena $c -visor $v -prova 1 -modo ${m:-0} > /dev/null || echo "nao abriu $t"
             sleep $([ "${m:-0}" -ge 20 ] && echo 24 || echo 9); xcrun simctl io $DEV screenshot telas/$c-$v$m.png > /dev/null 2>&1
-            sips -Z 1100 -s format jpeg -s formatOptions 62 telas/$c-$v$m.png --out /tmp/f.jpg > /dev/null; echo "FOTO $c-$v$m"; base64 -b 4000 -i /tmp/f.jpg; echo "FIM"
+            sips -Z 1100 -s format jpeg -s formatOptions 62 telas/$c-$v$m.png --out /tmp/f.jpg > /dev/null; echo "FOTO $c-$v$m-${{ matrix.parte }}"; base64 -b 4000 -i /tmp/f.jpg; echo "FIM"
             xcrun simctl spawn $DEV launchctl list | grep -q "$ID" && echo "$t aberto" || echo "$t FECHOU"
           done
           find ~/Library/Logs/DiagnosticReports -name "Oculos*" -exec head -c 6000 {} \; || true
