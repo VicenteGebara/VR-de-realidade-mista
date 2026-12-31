@@ -84,6 +84,8 @@ final class Panel {
         (t as NSString).draw(at: CGPoint(x: side == .left ? x : x - s.width / 2, y: y - s.height / 2), withAttributes: [.font: font, .foregroundColor: c])
     }
 
+    func say(_ t: String, _ x: CGFloat, _ y: CGFloat, _ px: CGFloat, _ c: UIColor, max: CGFloat? = nil) { say(t, x, y, px, .left, bold: false, c, max: max) }
+
     func text(_ t: String, _ r: CGRect, _ px: CGFloat, _ c: UIColor = Ink.text) {
         var size = px
         let st = NSMutableParagraphStyle(); st.lineSpacing = 6

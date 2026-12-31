@@ -1,1 +1,1 @@
-lobby chess chess:YES
+chess body chess:YES

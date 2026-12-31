@@ -620,6 +620,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
     private func make(_ a: App) -> World? {
         switch a {
         case .chess: return ChessTable(host)
+        case .body: return BodyRoom(host)
         default: return nil
         }
     }
@@ -986,6 +987,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         let off = has("^(por favor |claude )*(deslig|fech|para |pare)"), ok = "Pronto: \(said)"
         func go(_ a: App) -> String { open(a); return ok }
         if has("xadrez") { sheet = .none; return go(.chess) }
+        if has("anatomia|corpo humano|esqueleto") { sheet = .none; return go(.body) }
         if let s = Stream.all.first(where: { !$0.keys.isEmpty && has($0.keys) }) {
             if off { desk.windows.filter { $0.stream?.id == s.id }.forEach(desk.close); if app == .cine { choose() }; return ok }
             tune(s); return "Abrindo: \(s.name)" }
@@ -1168,7 +1170,8 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         (.orb, "Orb Rush", "bolt.fill", 0x1f838b, "Acerte os orbes quando chegarem aos anéis"), (.portal, "Portal", "door.left.hand.open", 0x2b2b84, "Uma porta para outro mundo"),
         (.cine, "Cinema", "popcorn.fill", 0x8f1d2c, "Streamings e seus filmes numa tela gigante"),
         (.ball, "Futebol", "soccerball", 0x2c7a45, "Partida ou treino, chutando com os pés"), (.chem, "Química", "atom", 0x6a3fb0, "Junte átomos e forme moléculas"),
-        (.chess, "Xadrez 3D", "crown.fill", 0x5b4632, "Contra a máquina ou a dois, com análise")]
+        (.chess, "Xadrez 3D", "crown.fill", 0x5b4632, "Contra a máquina ou a dois, com análise"),
+        (.body, "Corpo humano", "figure.stand", 0x8a3a3a, "Ossos, músculos, órgãos e nervos para desmontar")]
 
     private lazy var appsP = Panel(CGSize(width: 1390, height: 950), width: 1.6, back: UIColor(red: 0.26, green: 0.235, blue: 0.28, alpha: 0.72), radius: 70) { [unowned self] p in
         var info = "Escolha um app"
