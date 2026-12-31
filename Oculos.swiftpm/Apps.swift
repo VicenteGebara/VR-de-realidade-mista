@@ -120,13 +120,15 @@ final class OrbRush {
 @MainActor
 final class Film {
     enum Format: Int, CaseIterable {
-        case round, roundTop, half, flat, flatSide, flatTop
-        var name: String { ["360", "360 em 3D", "VR180 em 3D", "Tela 2D", "Tela 3D lado a lado", "Tela 3D em cima e embaixo"][rawValue] }
+        case round, roundTop, half, flat, flatSide, flatTop, relief
+        var name: String { ["360", "360 em 3D", "VR180 em 3D", "Tela 2D", "Tela 3D lado a lado", "Tela 3D em cima e embaixo", "Tela 2D com efeito 3D"][rawValue] }
     }
 
     let node = SCNNode()
     private(set) var player: AVPlayer?
-    private let screen = Shapes.paint(.black)
+    private let screen = Shapes.paint(.black), red = Shapes.paint(.black), blue = Shapes.paint(.black)
+    var single = false          // one picture for both eyes
+    var found: (Deep.Kept) -> Void = { _ in }
     private var ended: NSObjectProtocol?, shape = CGSize.zero
     var playing: Bool { (player?.rate ?? 0) > 0 }
     var hall: Cinema.Seat?      // in the cinema, on its screen
@@ -134,6 +136,37 @@ final class Film {
     var format: Format {
         if hall != nil { return Format(rawValue: Settings.shared.reel ?? Settings.shared.format ?? 3).flatMap { $0.rawValue >= Format.flat.rawValue ? $0 : nil } ?? .flat }
         return Settings.videoURL == nil ? .round : Format(rawValue: Settings.shared.format ?? 0) ?? .round
+    }
+
+    /// Red for one eye and blue for the other, on one picture.
+    private var paper: Bool { hall != nil && single && Settings.shared.paper ?? false && format != .flat }
+    private var kept: Deep.Kept {
+        guard let u = Settings.videoURL, Settings.shared.keptOf == u.lastPathComponent else { return .one }
+        return Deep.Kept(rawValue: Settings.shared.kept ?? 0) ?? .one
+    }
+    /// The cinema shows depth now.
+    var deep: Bool { hall != nil && format != .flat && (!single || paper) }
+
+    /// Turns depth on or off. A film that has it shows its own, and another one gets a little by guessing.
+    func setDeep(_ on: Bool) {
+        Settings.shared.reel = (on ? own ?? .relief : .flat).rawValue
+        if single { Settings.shared.paper = on }
+        Settings.shared.save(); build()
+    }
+    private var own: Format? { kept == .beside ? .flatSide : kept == .stacked ? .flatTop : nil }
+
+    /// Finds out once for each film whether it is in 3D.
+    private func examine() {
+        guard hall != nil, let u = Settings.videoURL, Settings.shared.keptOf != u.lastPathComponent else { return }
+        let name = u.lastPathComponent
+        Task { @MainActor [weak self] in
+            let k = await Deep.look(u)
+            guard let self, Settings.videoURL?.lastPathComponent == name, Settings.shared.keptOf != name else { return }
+            let was = deep
+            Settings.shared.kept = k.rawValue; Settings.shared.keptOf = name
+            Settings.shared.reel = (own ?? (was ? .relief : .flat)).rawValue; Settings.shared.save()
+            if hall != nil { build(); found(k) }
+        }
     }
     static let left = 4, rightEye = 8
 
@@ -148,12 +181,12 @@ final class Film {
     func move(to pose: M4, _ seat: Cinema.Seat) { hall = seat; node.simdTransform = pose }
 
     private func start() {
-        build(); guard player == nil else { player?.play(); return }
+        build(); examine(); guard player == nil else { player?.play(); return }
         guard let u = Settings.videoURL else { screen.diffuse.contents = Shapes.sky(0x071022, 0x1c3550, 0x04080d, stars: 700); return }
         let p = AVPlayer(url: u); player = p
         // A tiny copy of the picture tells which light the screen throws into the hall.
         let o = AVPlayerItemVideoOutput(pixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA), kCVPixelBufferWidthKey as String: 16, kCVPixelBufferHeightKey as String: 9]); p.currentItem?.add(o); probe = o
-        screen.diffuse.contents = p
+        screen.diffuse.contents = p; if paper { build() }
         ended = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: p.currentItem, queue: .main) { [weak p] _ in Task { @MainActor in p?.seek(to: .zero); p?.play() } }
         try? AVAudioSession.sharedInstance().setCategory(.playback); try? AVAudioSession.sharedInstance().setActive(true)
         p.play()
@@ -183,7 +216,7 @@ final class Film {
     func changeReel() { let r = format.rawValue; Settings.shared.reel = r >= Format.allCases.count - 1 ? Format.flat.rawValue : r + 1; Settings.shared.save(); build() }
 
     func change() {
-        let all = Format.allCases; Settings.shared.format = all[(format.rawValue + 1) % all.count].rawValue; Settings.shared.save(); build()
+        let all = Format.allCases.filter { $0 != .relief }; Settings.shared.format = all[(format.rawValue + 1) % all.count].rawValue; Settings.shared.save(); build()
     }
 
     func step(_ head: V3) {
@@ -196,11 +229,22 @@ final class Film {
         node.childNodes.forEach { $0.removeFromParentNode() }
         // In the hall the walls are behind the picture and the seats before it.
         screen.readsFromDepthBuffer = hall != nil; screen.writesToDepthBuffer = hall != nil
-        func add(_ g: SCNGeometry, _ mask: Int) { g.firstMaterial = screen; let n = SCNNode(geometry: g); n.categoryBitMask = mask; n.renderingOrder = hall == nil ? -50 : 0; node.addChildNode(n) }
+        let paper = self.paper
+        for m in [red, blue] {
+            m.readsFromDepthBuffer = hall != nil; m.writesToDepthBuffer = hall != nil
+            if paper { m.diffuse.contents = player } else { m.diffuse.contents = UIColor.black }
+        }
+        red.colorBufferWriteMask = [.red, .alpha]; blue.colorBufferWriteMask = [.green, .blue]
+        func add(_ g: SCNGeometry, _ mask: Int, _ m: SCNMaterial? = nil) { g.firstMaterial = m ?? screen; let n = SCNNode(geometry: g); n.categoryBitMask = mask; n.renderingOrder = hall == nil ? -50 : 0; node.addChildNode(n) }
         // Each eye gets its own part of the film. Side by side starts with the left eye, and so does top and bottom.
+        func both(_ left: SCNGeometry, _ right: SCNGeometry) {
+            guard paper else { add(left, Film.left); add(right, Film.rightEye); return }
+            add(left, 1, red); add(right, 1, blue)
+            // A little in front, so that the second one is not hidden by the first.
+            node.childNodes.last?.simdPosition = V3(0, 0, 0.004)
+        }
         func pair(_ make: (_ u: ClosedRange<Float>, _ v: ClosedRange<Float>) -> SCNGeometry, stacked: Bool) {
-            add(stacked ? make(0...1, 0...0.5) : make(0...0.5, 0...1), Film.left)
-            add(stacked ? make(0...1, 0.5...1) : make(0.5...1, 0...1), Film.rightEye)
+            both(stacked ? make(0...1, 0...0.5) : make(0...0.5, 0...1), stacked ? make(0...1, 0.5...1) : make(0.5...1, 0...1))
         }
         let whole = shape.height > 0 ? Float(shape.width / shape.height) : 16 / 9
         func board(_ a: Float, _ u: ClosedRange<Float>, _ v: ClosedRange<Float>) -> SCNGeometry {
@@ -211,15 +255,25 @@ final class Film {
         case .round: add(Shapes.dome(degrees: 360, u: 0...1, v: 0...1), 1)
         case .roundTop: pair({ Shapes.dome(degrees: 360, u: $0, v: $1) }, stacked: true)
         case .half: pair({ Shapes.dome(degrees: 180, u: $0, v: $1) }, stacked: false)
-        case .flat: add(board(whole, 0...1, 0...1), 1)
+        case .flat:
+            // A 3D film without depth is the picture of one eye.
+            if hall != nil, kept == .beside { add(board(sideShape(whole), 0...0.5, 0...1), 1) }
+            else if hall != nil, kept == .stacked { add(board(stackShape(whole), 0...1, 0...0.5), 1) }
+            else { add(board(whole, 0...1, 0...1), 1) }
+        case .relief:
+            let s = Cinema.size(whole), k: Float = paper ? 3 : 1
+            both(Deep.relief(s.x, s.y, left: true, strong: k), Deep.relief(s.x, s.y, left: false, strong: k))
         // Some films squeeze both eyes into the normal shape and some keep them whole, twice as wide or twice as tall.
-        case .flatSide: let a = whole > 2.8 ? whole / 2 : whole; pair({ board(a, $0, $1) }, stacked: false)
-        case .flatTop: let a = whole < 1.25 ? whole * 2 : whole; pair({ board(a, $0, $1) }, stacked: true)
+        case .flatSide: let a = sideShape(whole); pair({ board(a, $0, $1) }, stacked: false)
+        case .flatTop: let a = stackShape(whole); pair({ board(a, $0, $1) }, stacked: true)
         }
     }
+
+    private func sideShape(_ w: Float) -> Float { w > 2.8 ? w / 2 : w }
+    private func stackShape(_ w: Float) -> Float { w < 1.25 ? w * 2 : w }
 
     func jump(_ s: Double) { guard let p = player else { return }; p.seek(to: CMTimeAdd(p.currentTime(), CMTime(seconds: s, preferredTimescale: 600))) }
     func toggle() { playing ? player?.pause() : player?.play() }
     func pause() { player?.pause() }
-    func close() { player?.pause(); if let e = ended { NotificationCenter.default.removeObserver(e) }; ended = nil; probe = nil; screen.diffuse.contents = UIColor.black; player = nil; shape = .zero }
+    func close() { player?.pause(); if let e = ended { NotificationCenter.default.removeObserver(e) }; ended = nil; probe = nil; for m in [screen, red, blue] { m.diffuse.contents = UIColor.black }; player = nil; shape = .zero }
 }

@@ -20,6 +20,9 @@ struct Settings: Codable {
     var seat: Int?              // cinema: where one sits, how the film is stored, and the lights
     var reel: Int?
     var lamps: Bool?
+    var paper: Bool?            // 3D without the viewer, for red and blue paper glasses
+    var kept: Int?              // how the film keeps its two pictures, see Deep.Kept
+    var keptOf: String?         // and which film that was found out about
     var widgets: [Widget.Card]?      // those that are up, how they look, and what they show
     var look: Int?
     var big: Int?
@@ -28,6 +31,9 @@ struct Settings: Codable {
     var pc: String?             // address of the computer
     var wide: Bool?             // with the viewer, use the whole screen
     var format: Int?            // how the film is stored, see Film.Format
+    var stream: String?         // the service that was on the screen of the cinema last
+    var otherSite: String?
+    var shortcuts: [String]?    // names of the person's own shortcuts
     var model = "claude-opus-5-6"
 
     static var shared: Settings = {

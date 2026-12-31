@@ -41,12 +41,14 @@ final class Widgets {
     let node = SCNNode()
     private(set) var list: [Widget] = []
     private var hold: Hold?, minute = -1, now: TimeInterval = 0, aimed: Widget?, aimedAt: TimeInterval = 0
-    var toast: (String) -> Void = { _ in }, tapped: (Widget) -> Void = { _ in }
+    var hung: () -> Void = {}, toast: (String) -> Void = { _ in }, tapped: (Widget) -> Void = { _ in }
     /// Finds a real wall along a line: a point on it, and the way it faces.
     var wall: (V3, V3) -> (V3, V3)? = { _, _ in nil }
 
     private var cfg: Settings { get { Settings.shared } set { Settings.shared = newValue; Settings.shared.save() } }
     var panels: [Panel] { list.map(\.panel) }
+    /// Those that nobody is carrying.
+    var resting: [SCNNode] { list.filter { hold?.w !== $0 }.map(\.panel.node) }
     var holding: Bool { hold != nil }
     var moving: Bool { hold?.moving ?? false }
     func count(_ k: Widget.Kind) -> Int { list.filter { $0.kind == k }.count }
@@ -137,7 +139,7 @@ final class Widgets {
     func drop(cancel: Bool = false) {
         guard let h = hold else { return }
         hold = nil; if cancel, !h.moving { return }
-        if h.moving { h.w.placed = true; toast(h.w.onWall ? "\(h.w.kind.name) na parede. “Guardar sala”, nos Ajustes, faz ficar aí para sempre." : "Leve até uma parede para prender, ou deixe no ar."); return }
+        if h.moving { h.w.placed = true; toast(h.w.onWall ? "\(h.w.kind.name) na parede. Ele volta para aí quando você entrar de novo." : "Leve até uma parede para prender, ou deixe no ar."); if h.w.onWall { hung() }; return }
         switch h.w.kind {
         case .clock: h.w.card.dial = !(h.w.card.dial ?? true); keep()
         case .calendar: h.w.month = h.w.month >= 11 ? 0 : h.w.month + 1; h.w.monthAt = now

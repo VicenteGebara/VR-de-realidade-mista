@@ -4,12 +4,14 @@ import WebKit
 
 /// The pages that have a button of their own in the menu.
 enum Site: String, CaseIterable {
-    case browser, spotify, whatsapp, youtube, computer
-    var name: String { ["Navegador", "Spotify", "WhatsApp", "YouTube", "Computador"][index] }
-    var icon: String { ["globe", "music.note", "message.fill", "play.rectangle.fill", "desktopcomputer"][index] }
-    var colour: Int { [0x2f6fd0, 0x1f8a4c, 0x1c7f6b, 0xb02a2a, 0x35506e][index] }
-    var help: String { ["Pesquise e abra qualquer site", "O player do Spotify na internet", "O WhatsApp Web, ligado à sua conta", "Vídeos do YouTube", "A tela do seu Windows, para ver e controlar"][index] }
-    var address: String { ["https://www.google.com/", "https://open.spotify.com/", "https://web.whatsapp.com/", "https://www.youtube.com/", ""][index] }
+    case browser, spotify, whatsapp, youtube, computer, stream
+    /// Those in the menu. The services have their own place, in the cinema.
+    static var menu: [Site] { allCases.filter { $0 != .stream } }
+    var name: String { ["Navegador", "Spotify", "WhatsApp", "YouTube", "Computador", "Streaming"][index] }
+    var icon: String { ["globe", "music.note", "message.fill", "play.rectangle.fill", "desktopcomputer", "popcorn.fill"][index] }
+    var colour: Int { [0x2f6fd0, 0x1f8a4c, 0x1c7f6b, 0xb02a2a, 0x35506e, 0x8f1d2c][index] }
+    var help: String { ["Pesquise e abra qualquer site", "O player do Spotify na internet", "O WhatsApp Web, ligado à sua conta", "Vídeos do YouTube", "A tela do seu Windows, para ver e controlar", "Filmes e séries"][index] }
+    var address: String { ["https://www.google.com/", "https://open.spotify.com/", "https://web.whatsapp.com/", "https://www.youtube.com/", "", ""][index] }
     private var index: Int { Site.allCases.firstIndex(of: self) ?? 0 }
 }
 
@@ -30,12 +32,14 @@ final class WebWindow: NSObject, WKNavigationDelegate, WKUIDelegate {
     private let board = SCNNode(), paper = SCNMaterial(), ear = FrameEar()
     private var frames: [WKFrameInfo] = [], typing: WKFrameInfo?
     private var busy = false, next: TimeInterval = 0, asked: TimeInterval = 0, used: TimeInterval = 0, title = ""
+    var stream: Stream?         // the service it shows, when it is one
     var theatre = false         // on the screen of the cinema
     var full = false            // fills the view and goes with the head
     var said: (String) -> Void = { _ in }
     static let width: Float = 1.2, height = width * Float(page.height / page.width), barHeight: Float = 0.1
     var size: Float = 1 { didSet { node.simdScale = V3(repeating: size) } }
-    var name: String { if let computer { return computer.title + (computer.parts > 1 ? " · \((face?.part ?? 0) + 1)" : "") }; return site == .browser ? (web.title.flatMap { $0.isEmpty ? nil : $0 } ?? "Navegador") : site.name }
+    var name: String { if let computer { return computer.title + (computer.parts > 1 ? " · \((face?.part ?? 0) + 1)" : "") }; if let stream, stream.id != "site" { return stream.name }
+        return site == .browser || site == .stream ? (web.title.flatMap { $0.isEmpty ? nil : $0 } ?? "Navegador") : site.name }
 
     init(_ site: Site, address: URL?, computer: Computer? = nil, part: Int = 0, paint: @escaping @MainActor (WebWindow, Panel) -> Void) {
         self.site = site; self.computer = computer; face = computer?.face(part)
@@ -64,6 +68,8 @@ final class WebWindow: NSObject, WKNavigationDelegate, WKUIDelegate {
         return web
     }
 
+    /// How far away it was hung. Hung nearer it is made smaller, so that it looks the same.
+    var far: Float = 1.6
     func order(_ n: Int) { board.renderingOrder = n; face?.node.renderingOrder = n + 1; bar.node.renderingOrder = n + 1 }
 
     func close() {
@@ -184,6 +190,22 @@ final class WebWindow: NSObject, WKNavigationDelegate, WKUIDelegate {
     func erase() { if let computer { computer.key(0xff08); return }; run("oculos.erase()", in: typing); next = 0 }
     func enter() { if let computer { computer.key(0xff0d); return }; run("oculos.enter()", in: typing); next = 0 }
 
+    /// The page of the button with the house.
+    var home: String { stream?.address ?? site.address }
+
+    /// Plays or pauses the film of the page. Without `on`, the other of the two. Says what it did, or nil when there is no film.
+    func film(_ on: Bool? = nil, _ done: @escaping @MainActor (Bool?) -> Void = { _ in }) {
+        let js = "oculos.video(\(on.map { "\($0)" } ?? ""))"
+        func read(_ r: Any?) -> Bool? { let n = (r as? NSNumber)?.intValue ?? 0; return n == 0 ? nil : n == 1 }
+        run(js) { [weak self] r in
+            if let did = read(r) { return done(did) }
+            // Some services keep the film in a part of the page that is a page of its own.
+            guard let self, !self.frames.isEmpty else { return done(nil) }
+            let wait = Tally(self.frames.count)
+            for f in self.frames { self.run(js, in: f) { x in wait.left -= 1; wait.did = wait.did ?? read(x); if wait.left == 0 { done(wait.did) } } }
+        }
+    }
+
     /// An address, or words to look for.
     func go(_ t: String) { if let u = WebWindow.address(t) { web.load(URLRequest(url: u)) } }
 
@@ -210,6 +232,8 @@ final class WebWindow: NSObject, WKNavigationDelegate, WKUIDelegate {
     func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures f: WKWindowFeatures) -> WKWebView? {
         if a.request.url != nil { w.load(a.request) }; return nil
     }
+
+    func webView(_ w: WKWebView, didFinish n: WKNavigation!) { Logins.note() }
 
     func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {
         if (e as NSError).code != NSURLErrorCancelled { said("A página não abriu: \(e.localizedDescription)") }

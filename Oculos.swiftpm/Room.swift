@@ -32,6 +32,11 @@ struct Room: Codable {
 }
 
 extension M4 {
+    /// The same place and turn, without the size.
+    var upright: M4 {
+        func one(_ c: SIMD4<Float>) -> SIMD4<Float> { let l = (c * c).sum().squareRoot(); return l > 0.0001 ? c / l : c }
+        return M4(columns: (one(columns.0), one(columns.1), one(columns.2), columns.3))
+    }
     var list: [Float] { [columns.0, columns.1, columns.2, columns.3].flatMap { [$0.x, $0.y, $0.z, $0.w] } }
     init?(list l: [Float]) {
         guard l.count == 16, l.allSatisfy(\.isFinite) else { return nil }

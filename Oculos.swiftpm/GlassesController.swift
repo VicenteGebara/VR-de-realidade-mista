@@ -7,7 +7,7 @@ import UIKit
 /// The glasses themselves: follows the head and hands, runs the menu and the apps, and hands the picture to the renderer.
 final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDelegate {
     enum App: String { case lobby, cubes, video, paint, orb, portal, ball, chem, cine }
-    enum Sheet { case none, assistant, settings, widgets }
+    enum Sheet { case none, assistant, settings, widgets, pad }
     enum Source { case hand, touch }
 
     // MARK: parts
@@ -41,6 +41,9 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
     private var waiting: Room?, waitUntil: TimeInterval = 0, saving = false, mirror: AnyObject?, mirrorAt: TimeInterval = 0, turnOf = 0, checked = false
     private var exitB: UIButton?
     private var barUntil: TimeInterval = 0, barTick = 0, restAt: TimeInterval = 0
+    private let pins = Pins()
+    private var choosing = false, playing = true      // cinema: the board with the services, and whether the page's film runs
+    private var home = M4.moved(.zero), inRoom = false, remembering = false, memory = Memory(), memoryAt: TimeInterval = 0, wantRoom = false
     private let volume = Volume(), overDial = UIImageView(frame: .zero), overPalm = UIImageView(frame: .zero)
     private var twist = Twist(), pinchAt: V3?, handAt: TimeInterval = 0, downUntil: TimeInterval = 0
     private var printsShown: [SCNNode] = [], lesson = FeetTracker.Lesson.none, startAfter = false, second = 0, quest = 0, catalogue = false, shelf = 0, page = 0, fingerAt: V3?
@@ -73,7 +76,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         NotificationCenter.default.addObserver(self, selector: #selector(slept), name: UIApplication.willResignActiveNotification, object: nil)
     }
 
-    override func viewWillAppear(_ a: Bool) { super.viewWillAppear(a); UIApplication.shared.isIdleTimerDisabled = true; Assistant.share(); run(fresh: true) }
+    override func viewWillAppear(_ a: Bool) { super.viewWillAppear(a); UIApplication.shared.isIdleTimerDisabled = true; Assistant.share(); Logins.start {}; run(fresh: true) }
     override func viewDidDisappear(_ a: Bool) { super.viewDidDisappear(a); stop() }
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask { stereo ? .landscape : .all }
     override var prefersStatusBarHidden: Bool { true }
@@ -110,9 +113,9 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         if old?.frameSemantics != c.frameSemantics || old?.environmentTexturing != c.environmentTexturing { session.run(c) }
     }
 
-    private func stop() { desk.closeAll(); session.pause(); sounds.stop(); film.close(); assistant.hush(); UIApplication.shared.isIdleTimerDisabled = false; screen.isPaused = true }
+    private func stop() { remember(true); remembering = false; Logins.save(); desk.closeAll(); session.pause(); sounds.stop(); film.close(); assistant.hush(); UIApplication.shared.isIdleTimerDisabled = false; screen.isPaused = true }
     private func leave() { stop(); close() }
-    @objc private func slept() { film.pause(); sounds.stop(); orbs.pause(); football.pause(); assistant.hush(); desk.hearing = false; desk.drop(cancel: true); widgets.drop(cancel: true); release(); touches = [] }
+    @objc private func slept() { remember(true); Logins.save(); film.pause(); sounds.stop(); orbs.pause(); football.pause(); assistant.hush(); desk.hearing = false; desk.drop(cancel: true); widgets.drop(cancel: true); release(); touches = [] }
 
     func session(_ s: ARSession, didFailWithError e: Error) {
         cfg.room = false; dirty()
@@ -141,6 +144,14 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         root.addChildNode(desk.node); desk.toast = { [weak self] in self?.toast($0) }; desk.listen = { [weak self] in self?.dictate() }
         root.addChildNode(widgets.node); widgets.toast = { [weak self] in self?.toast($0) }; widgets.tapped = { [weak self] in self?.use($0) }
         widgets.wall = { [weak self] in self?.wall(from: $0, $1) }
+        widgets.hung = { [weak self] in self?.wantRoom = true }
+        film.single = !stereo
+        film.found = { [weak self] k in
+            guard let self, app == .cine else { return }
+            if k != .one { toast(stereo ? "Este filme é 3D. Já está em 3D." : "Este filme é 3D. Para ver em 3D, use o visor ou ligue o botão 3D com óculos de papel vermelho e azul.", 7) }
+            dirty()
+        }
+        desk.solid = { [weak self] in self?.solid(from: $0, $1) }
         desk.click = { AudioServicesPlaySystemSound(1104) }
         let ring = SCNTorus(ringRadius: 0.011, pipeRadius: 0.0014); ring.firstMaterial = overlay(.white); reticle.geometry = ring; reticle.renderingOrder = 200; root.addChildNode(reticle)
         wait.renderingOrder = 201; root.addChildNode(wait)
@@ -176,6 +187,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         darkRoom.isHidden = (cfg.room && !inside) || inside || app == .video || app == .cine; darkRoom.simdPosition = V3(0, floor, 0); ground.simdPosition = V3(0, floor - 0.1, 0)
         ground.physicsBody?.resetTransform()
         useHands(dt); useApps(dt); layout(dt); aim(dt)
+        if let f = frame, waiting == nil { pins.step(desk.resting + widgets.resting, session, f, now) }
         desk.step(now, head: head, projection: single, over: v, shown: desksShown, alone: (app == .lobby || app == .cine && !barShown) && !menu && sheet == .none && !scan,
                   half: stereo ? SIMD2(repeating: tan(cfg.fov * .pi / 360) * 0.75) : half, low: stereo ? 0 : 2 * half.y * 0.46)
         widgets.step(now, shown: widgetsShown); showVolume(dt)
@@ -186,19 +198,61 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
 
         let lens = stereo ? pair(size) : nil
         let picture = Renderer.Picture(eyes: makeEyes(single, lens), room: cfg.room && app != .video && app != .cine, inside: inside, door: app == .portal ? door?.corners ?? [] : [],
-                                       ghost: inside && moving > 0.12 ? 0.22 : 0, showOther: app == .portal && (door != nil || inside), lens: lens, time: now)
+                                       ghost: inside && moving > 0.12 ? 0.22 : 0, showOther: app == .portal && (door != nil || inside), lens: lens, time: now, together: desk.live(on: v) != nil)
         renderer.draw(picture, in: v); lastHead = head.origin
+        if now > memoryAt { memoryAt = now + 3; remember(); if wantRoom { keepWall() } }
     }
 
     private func begin() {
-        if waiting == nil { widgets.start(head) }
         started = true; yaw = yawOf(head.forward); anchor = head.origin; lastHead = head.origin
+        if waiting == nil { home = Memory.level(head); inRoom = false; comeBack() }
         if let w = view.window, !checked {
             checked = true; let a = w.bounds.width * w.bounds.height, b = UIScreen.main.bounds.width * UIScreen.main.bounds.height
             if a < b * 0.93 { toast("O Óculos está numa janela. Aumente-a até ocupar o iPad inteiro.", 10); return }
         }
         if !stereo { toast("Mova o iPad devagar para ele conhecer a sala.") }
         if let s = UserDefaults.standard.string(forKey: "cena"), let a = App(rawValue: s) { open(a) }
+    }
+
+    // MARK: what comes back
+
+    /// Puts up the windows and widgets of last time.
+    private func comeBack(_ old: [Widgets.Piece] = []) {
+        let m = Memory.load(room: inRoom), at = home, exact = inRoom
+        var pieces = old
+        // A room kept by an earlier version knows its own widgets.
+        if let m, old.isEmpty || Memory.has(room: true) { 
+            pieces = []
+            for (id, s) in m.widgets { pieces.append(Widgets.Piece(id: id, place: moved(s.place, at), placed: exact && s.placed)) }
+        }
+        widgets.start(head, pieces); memory = m ?? Memory(); remembering = false
+        // The pages wait until the sign-ins are back.
+        Logins.start { [weak self] in
+            guard let self, started, !remembering, view.window != nil else { return }
+            if let m, desk.isEmpty, !m.pages.isEmpty { desk.restore(m.pages, home, head: head) }
+            remembering = true; dirty()
+        }
+    }
+
+    private func moved(_ place: [Float], _ by: M4) -> [Float] {
+        guard let m = M4(list: place) else { return [] }
+        let to: M4 = by * m; return to.list
+    }
+
+    /// Writes down what is up and where, when something has changed.
+    private func remember(_ always: Bool = false) {
+        guard remembering, waiting == nil, always || source == nil else { return }
+        let back = home.inverse; var m = Memory()
+        for p in widgets.pieces { m.widgets[p.id] = Memory.Spot(place: moved(p.place, back), placed: p.placed) }
+        m.pages = desk.pages(home)
+        if !m.same(memory) { memory = m; m.save(room: inRoom) }
+    }
+
+    /// Something was hung on a wall. The iPad then has to know the room again next time, so the room is kept as soon as it is known well enough.
+    private func keepWall() {
+        if Room.kept { wantRoom = false; return }
+        guard !saving, waiting == nil, let f = session.currentFrame, f.worldMappingStatus == .mapped else { return }
+        wantRoom = false; keep(Room(objects: [], lines: [], widgets: widgets.pieces), quiet: true)
     }
 
     private func makeEyes(_ single: M4, _ lens: (view: CGRect, shift: Float, warp: Float)?) -> [Renderer.Eye] {
@@ -235,7 +289,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
     private func watch(_ s: ARCamera.TrackingState) {
         if let room = waiting {
             if case .normal = s {
-                waiting = nil; cubes.restore(room.objects); painting.restore(room.lines); recentre(); widgets.start(head, room.widgets ?? []); replan()
+                waiting = nil; home = M4.moved(.zero); inRoom = true; cubes.restore(room.objects); painting.restore(room.lines); recentre(); comeBack(room.widgets ?? []); replan()
                 toast("Sala encontrada. Está tudo no lugar."); return
             }
             if now > waitUntil { waiting = nil; restartRoom(); toast("Não reconheci a sala. Começando uma nova, e a guardada continua salva.", 6); return }
@@ -384,7 +438,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
             if cutting { swallowed = true; cutOut(reachLine) }
             else if !cubes.take(from: head.origin, reachLine, slack: s == .hand ? 0.15 : 0.04, hand: handFar) { swallowed = true; cubes.select(nil) }
         case .chem: if !chemistry.take(from: head.origin, reachLine, slack: s == .hand ? 0.12 : 0.04, hand: handFar) { swallowed = true }; dirty()
-        case .cine: swallowed = true; barUntil = barShown ? 0 : now + 6; dirty()
+        case .cine: swallowed = true; if !choosing { barUntil = barShown ? 0 : now + 6; dirty() }
         case .lobby: swallowed = true; if scan { nameThing(pointer) }
         default: break
         }
@@ -450,11 +504,17 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
     }
 
     /// Windows stay out of the apps that fill the whole view.
-    private var desksShown: Bool { app == .cine ? desk.onScreen != nil : !desk.isEmpty && (app == .lobby || app == .cubes || app == .paint || app == .chem) }
+    private var desksShown: Bool { app == .cine ? desk.onScreen != nil && !choosing : !desk.isEmpty && (app == .lobby || app == .cubes || app == .paint || app == .chem) }
 
     private var widgetsShown: Bool { [.lobby, .cubes, .paint, .chem].contains(app) && !(desk.full != nil && desksShown) }
 
     /// A real wall along a line, as far as the iPad knows the room.
+    /// How far away the first real thing along a line is, as far as the iPad knows.
+    private func solid(from o: V3, _ d: V3) -> Float? {
+        guard ARWorldTrackingConfiguration.isSupported, waiting == nil else { return nil }
+        return session.raycast(ARRaycastQuery(origin: o, direction: d, allowing: .estimatedPlane, alignment: .any)).first.map { simd_distance($0.worldTransform.origin, o) }
+    }
+
     private func wall(from o: V3, _ d: V3) -> (V3, V3)? {
         guard let hit = session.raycast(ARRaycastQuery(origin: o, direction: d, allowing: .existingPlaneGeometry, alignment: .vertical)).first else { return nil }
         let at = hit.worldTransform.origin, far = simd_distance(at, o); guard far > 0.4, far < 5 else { return nil }
@@ -587,21 +647,48 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
     // MARK: cinema
 
     private var seat: Cinema.Seat { Cinema.Seat(rawValue: cfg.seat ?? 1) ?? .middle }
-    private var barShown: Bool { app == .cine && (now < barUntil || Settings.videoURL == nil && desk.onScreen == nil) }
+    private var barShown: Bool { app == .cine && (choosing || now < barUntil || Settings.videoURL == nil && desk.onScreen == nil) }
 
     private func enterCinema() {
         cinema.enter(head, seat); film.open(on: cinema.pose(seat), seat); desk.stage = cinema.pose(seat); sun.isHidden = true; barUntil = now + 8
-        toast(Settings.videoURL == nil ? "Escolha um filme, ou ponha o YouTube na tela." : "Bom filme! Junte os dedos para ver os controles.", 5)
+        choose()
     }
 
-    private func leaveCinema() { cinema.leave(); desk.setTheatre(nil, head: head); desk.stage = nil; sun.isHidden = false; ambient.intensity = 600 }
+    private func leaveCinema() { choosing = false; cinema.leave(); desk.setTheatre(nil, head: head); desk.stage = nil; sun.isHidden = false; ambient.intensity = 600 }
+
+    /// The board with all the services.
+    private func choose() {
+        choosing = true; film.pause(); desk.closeKeys(); desk.onScreen?.film(false); playing = false
+        menu = false; sheet = .none; yaw = yawOf(head.forward); anchor = head.origin; dirty(); rest()
+    }
+    private func chosen() { choosing = false; barUntil = now + 6; dirty(); rest() }
+
+    private func tune(_ s: Stream) {
+        if app != .cine { open(.cine) }
+        if desk.onScreen?.stream?.id != s.id { desk.onScreen?.film(false) }
+        cfg.stream = s.id; cfg.save()
+        if s.id == "youtube" { showPage(.youtube) } else { showPage(.stream, s) }
+        if s.id == "site", cfg.otherSite == nil { desk.openKeys(address: true) }
+    }
+
+    /// The cinema in 3D, with a film of the person's own.
+    private func setDeep(_ on: Bool) {
+        film.setDeep(on)
+        if on { toast(stereo ? "Cinema 3D ligado." : "3D sem visor: ponha óculos de papel, com o vermelho no olho esquerdo e o azul no direito.", 7) } else { toast("Cinema em 2D.") }
+        dirty()
+    }
+
+    private func myFilm() {
+        guard Settings.videoURL != nil else { pickFilm(); return }
+        desk.onScreen?.film(false); desk.setTheatre(nil, head: head); if !film.playing { film.toggle() }; chosen()
+    }
 
     /// Sits down again in front of the screen, or in another seat.
     private func sit() { cinema.place(head); cinema.build(seat); let p = cinema.pose(seat); film.move(to: p, seat); desk.stage = p }
 
     private func runCinema(_ dt: Float) {
         film.step(head.origin)
-        let page = desk.onScreen != nil, on = page || film.playing
+        let page = desk.onScreen != nil && !choosing, on = page || film.playing
         // The lights go down when the film starts and come up a little when it stops.
         cinema.step(dt, picture: page ? V3(0.5, 0.55, 0.65) : film.colour(now), want: cfg.lamps ?? false ? 1 : on ? 0.03 : 0.4)
         ambient.intensity = CGFloat(20 + 640 * cinema.light)
@@ -611,9 +698,9 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         if now > restAt, simd_distance(head.origin, cinema.node.simdPosition) > 0.8 { restAt = now + 12; toast("Aqui você não vê a sala de verdade. Sente-se, ou use Recentrar no menu.", 5) }
     }
 
-    private func showPage(_ s: Site) {
-        film.pause(); Assistant.share(); desk.setTheatre(s, head: head); barUntil = 0; menu = false; sheet = .none
-        toast(stereo ? "Com visor, os vídeos de sites ficam pretos. Para o visor, escolha um filme seu." : "Escolha o vídeo na tela. Junte os dedos fora dela para ver os controles.", 6); dirty(); rest()
+    private func showPage(_ s: Site, _ t: Stream? = nil) {
+        choosing = false; playing = true; film.pause(); Assistant.share(); desk.setTheatre(s, t, head: head); barUntil = 0; menu = false; sheet = .none
+        toast(stereo ? "Com visor, os vídeos de sites ficam pretos. Para o visor, escolha um filme seu." : "Entre na sua conta na própria tela. Junte os dedos fora dela para ver os controles.", 7); dirty(); rest()
     }
 
     private func pickFilm() {
@@ -621,7 +708,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         picker.show(on: self) { [weak self] ok in
             guard let self else { return }
             guard ok else { toast("Não consegui abrir esse vídeo."); return }
-            desk.setTheatre(nil, head: head); film.close()
+            desk.onScreen?.film(false); desk.setTheatre(nil, head: head); choosing = false; film.close()
             if app == .cine { film.open(on: cinema.pose(seat), seat); barUntil = now + 6 } else if app == .video { film.open(head) }
             dirty()
         }
@@ -804,6 +891,18 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
             else if has("mudo|tir") { to = 0 } else if has("maximo") { to = 1 } else if has("aument|sub[ai]") { to += 0.15 } else if has("abaix|baix|diminu") { to -= 0.15 } else { return nil }
             sheet = .none; return volume.set(to, now) ? "Volume em \(Int((volume.level * 100).rounded()))%" : "Não consegui mudar o volume."
         }
+        if has("brilho"), has("aument|sub[ai]|abaix|baix|diminu|brilho|maximo|minimo") {
+            var to = brightness
+            if let r = t.range(of: "[0-9]+", options: .regularExpression), let n = Float(t[r]) { to = n / 100 }
+            else if has("maximo") { to = 1 } else if has("minimo") { to = 0.05 } else if has("aument|sub[ai]") { to += 0.2 } else { to -= 0.2 }
+            sheet = .none; brightness = to; return "Brilho em \(Int((brightness * 100).rounded()))%"
+        }
+        if has("^(por favor |claude )*(rod|execut|us[ae]|faz|abr|lig)\\w* .*atalho"), let r = t.range(of: "atalhos?( d[aeo])?", options: .regularExpression) {
+            let all = cfg.shortcuts ?? [], name = t[r.upperBound...].trimmingCharacters(in: .whitespaces)
+            guard !name.isEmpty else { sheet = .pad; menu = false; return "Seus atalhos estão aqui." }
+            guard let s = Outside.match(name, all) else { return "Não conheço esse atalho. Ponha o nome dele na tela inicial do Óculos." }
+            sheet = .none; runShortcut(s); return "Atalho: \(s)"
+        }
         // Things to look for keep their accents, so they come from what was said.
         func words(after p: String) -> String? {
             guard let r = said.range(of: p, options: [.regularExpression, .caseInsensitive]) else { return nil }
@@ -818,9 +917,13 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
             if has("youtube") { open(.youtube, WebWindow.search(s, "https://www.youtube.com/results", "search_query")); return "Procurando no YouTube: \(s)" }
             open(.browser, WebWindow.search(s, "https://www.google.com/search", "q")); return "Pesquisando: \(s)"
         }
-        guard has("^(por favor |claude )*(abr|va |ir |vamos|quero|mostr|lig|deslig|desenh|faz|crie|criar|coloq|coloca|limp|apag|desfaz|fech|recentr|centraliz|escane|para |pare|toc|volt|inici|comec|jog|trein|mont|pint|muda|troc|menu|nov|recort|copi|guard|esquec|conect)"), t.split(separator: " ").count < 10 else { return nil }
+        guard has("^(por favor |claude )*(abr|va |ir |vamos|quero|mostr|lig|deslig|desenh|faz|crie|criar|coloq|coloca|limp|apag|desfaz|fech|recentr|centraliz|escane|para |pare|toc|volt|inici|comec|jog|trein|mont|pint|muda|troc|menu|nov|recort|copi|guard|esquec|conect|assist)"), t.split(separator: " ").count < 10 else { return nil }
         let off = has("^(por favor |claude )*(deslig|fech|para |pare)"), ok = "Pronto: \(said)"
         func go(_ a: App) -> String { open(a); return ok }
+        if let s = Stream.all.first(where: { !$0.keys.isEmpty && has($0.keys) }) {
+            if off { desk.windows.filter { $0.stream?.id == s.id }.forEach(desk.close); if app == .cine { choose() }; return ok }
+            tune(s); return "Abrindo: \(s.name)" }
+        if has("streaming") { if app != .cine { open(.cine) } else { choose() }; return ok }
         for (word, s) in [("spotify|musica", Site.spotify), ("whats|zap", .whatsapp), ("youtube", .youtube), ("computador|windows", .computer), ("navegador|internet|google", .browser)] where has(word) {
             if off { desk.windows.filter { $0.site == s }.forEach(desk.close) } else { open(s) }
             sheet = .none; return ok
@@ -858,6 +961,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         if has("(apag|limp)\\w* .*(desenho|pintura|tudo)") { painting.clear(); sheet = .none; return ok }
         if has("desfaz") { painting.undo(); sheet = .none; return ok }
         if app == .cine, has("luz") { cfg.lamps = !(off || has("apag")); cfg.save(); sheet = .none; return ok }
+        if has("\\b3d\\b|tres d"), app == .cine || has("cinema|filme") { if app != .cine { open(.cine) }; sheet = .none; setDeep(!off); if !off { myFilm() }; return ok }
         if has("cinema") { return go(.cine) }
         if has("porta") { return go(.portal) }; if has("pint|desenh") { return go(.paint) }; if has("video|filme") { return go(.video) }; if has("orb|jog") { return go(.orb) }
         if has("lobby|sala|inicio|volt") { return go(.lobby) }
@@ -874,20 +978,31 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
 
     private func keepRoom() {
         guard !saving, waiting == nil, let f = session.currentFrame else { return }
-        guard !cubes.isEmpty || !painting.isEmpty || !widgets.list.isEmpty else { toast("Crie um objeto, um desenho ou um widget primeiro."); return }
+        guard !cubes.isEmpty || !painting.isEmpty || !widgets.list.isEmpty || !desk.isEmpty else { toast("Crie um objeto, um desenho, um widget ou uma janela primeiro."); return }
         guard f.worldMappingStatus == .mapped || f.worldMappingStatus == .extending else { toast("Ainda conheço pouco da sala. Mostre mais dela, devagar, e tente de novo.", 6); return }
-        saving = true; toast("Guardando a sala…", 8)
-        let room = Room(objects: cubes.kept, lines: painting.kept, widgets: widgets.pieces)
+        toast("Guardando a sala…", 8); keep(Room(objects: cubes.kept, lines: painting.kept, widgets: widgets.pieces))
+    }
+
+    private func keep(_ room: Room, quiet: Bool = false) {
+        saving = true
         session.getCurrentWorldMap { [weak self] map, _ in
+            map?.anchors.removeAll { $0.name == Pins.name }
             let ok = map.map { room.save(with: $0) } ?? false
             DispatchQueue.main.async { [weak self] in
                 self?.saving = false
+                // From now on places are measured from the room, not from where the person came in.
+                if ok, let self, waiting == nil { home = M4.moved(.zero); inRoom = true; memory = Memory(); if remembering { remember(true) } }
+                if quiet { return }
                 self?.toast(ok ? "Sala guardada. Ela volta quando você entrar de novo aqui." : "Não consegui guardar a sala. Tente de novo.", 5); self?.dirty()
             }
         }
     }
 
-    private func forgetRoom() { Room.forget(); toast("Sala guardada apagada."); dirty() }
+    private func forgetRoom() {
+        Room.forget(); wantRoom = false
+        if inRoom { home = Memory.level(head); inRoom = false; memory = Memory(); remember(true) }
+        Memory.forget(room: true); toast("Sala guardada apagada."); dirty()
+    }
 
     // MARK: small actions
 
@@ -939,15 +1054,15 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         let free = !menu && sheet == .none
         appsP.shown = menu; dock.shown = menu; closeP.shown = menu; gearP.shown = menu; exitP.shown = menu
         desk.keysP.shown = desk.keys && desksShown && !menu && sheet == .none
-        assistP.shown = sheet == .assistant; setP.shown = sheet == .settings; widP.shown = sheet == .widgets
+        assistP.shown = sheet == .assistant; setP.shown = sheet == .settings; widP.shown = sheet == .widgets; padP.shown = sheet == .pad; pickP.shown = free && app == .cine && choosing
         paintP.shown = free && app == .paint; cubeP.shown = free && app == .cubes && cubes.selected == nil; thingP.shown = free && app == .cubes && cubes.selected != nil; portP.shown = free && app == .portal; catP.shown = free && app == .chem && catalogue; infoP.shown = free && app == .chem && !catalogue && chemistry.hasCard && !chemistry.holding
-        chemP.shown = free && app == .chem && !catalogue && (stereo || half.x > 0.5 || !infoP.shown); filmP.shown = free && app == .video && Settings.videoURL != nil; cineP.shown = free && barShown
+        chemP.shown = free && app == .chem && !catalogue && (stereo || half.x > 0.5 || !infoP.shown); filmP.shown = free && app == .video && Settings.videoURL != nil; cineP.shown = free && barShown && !choosing
         startP.shown = free && app == .orb && orbs.state != .play; hud.shown = free && app == .orb && orbs.state == .play; downP.shown = free && (stereo || !cfg.hands || now < downUntil)
         ballP.shown = free && app == .ball && lesson != .look && (!football.running || football.paused); scoreP.shown = app == .ball && football.running
         noteP.shown = now < noteUntil
 
         hang(appsP, 0, 0.19, 1.8); hang(dock, 0, -0.235, 1.7); hang(closeP, 0.11, -0.37, 1.65); hang(gearP, 0, -0.37, 1.65); hang(exitP, -0.11, -0.37, 1.65)
-        hang(assistP, 0, 0.03, 1.7); hang(setP, 0, 0.03, 1.7); hang(widP, 0, 0.03, 1.7); hang(startP, 0, 0.02, 1.8); hang(ballP, 0, 0.02, 1.8); hang(catP, 0, 0.02, 1.8); hang(hud, 0, 0.46, 1.9)
+        hang(assistP, 0, 0.03, 1.7); hang(setP, 0, 0.03, 1.7); hang(widP, 0, 0.03, 1.7); hang(padP, 0, 0.03, 1.7); hang(pickP, 0, 0.03, 1.8); hang(startP, 0, 0.02, 1.8); hang(ballP, 0, 0.02, 1.8); hang(catP, 0, 0.02, 1.8); hang(hud, 0, 0.46, 1.9)
         if stereo {
             for p in [paintP, cubeP, thingP, portP, chemP] { hang(p, 0.47, 0.05, 1.65) }
             hang(infoP, -0.47, 0.05, 1.65); hang(filmP, 0, -0.5, 1.6); hang(cineP, 0, -0.42, 1.6); hang(downP, 0, -0.72, 1.6); lock(noteP, 0, 0.36, 1.6, 1)
@@ -973,12 +1088,12 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
 
     // MARK: the boards
 
-    private var panels: [Panel] { widgets.panels + desk.bars + [desk.keysP, exitP, appsP, dock, closeP, gearP, downP, palmP, assistP, setP, widP, paintP, cubeP, thingP, portP, chemP, catP, infoP, filmP, cineP, startP, ballP, scoreP, hud, noteP, volume.dial] }
+    private var panels: [Panel] { widgets.panels + desk.bars + [desk.keysP, exitP, appsP, dock, closeP, gearP, downP, palmP, assistP, setP, widP, padP, pickP, paintP, cubeP, thingP, portP, chemP, catP, infoP, filmP, cineP, startP, ballP, scoreP, hud, noteP, volume.dial] }
     private static let list: [(App, String, String, Int, String)] = [
         (.lobby, "Lobby", "house.fill", 0x33427c, "Sua sala, sem nada aberto"), (.cubes, "Cubos", "cube.transparent", 0xb9721b, "Pegue, jogue e empilhe objetos"),
         (.video, "Vídeo 360", "pano.fill", 0xa02445, "Vídeos 360, VR180 e filmes 3D"), (.paint, "Pintura no ar", "paintbrush.pointed.fill", 0x5a2fa6, "Desenhe no espaço com os dedos"),
         (.orb, "Orb Rush", "bolt.fill", 0x1f838b, "Acerte os orbes quando chegarem aos anéis"), (.portal, "Portal", "door.left.hand.open", 0x2b2b84, "Uma porta para outro mundo"),
-        (.cine, "Cinema", "popcorn.fill", 0x8f1d2c, "Uma sala escura com uma tela gigante"),
+        (.cine, "Cinema", "popcorn.fill", 0x8f1d2c, "Streamings e seus filmes numa tela gigante"),
         (.ball, "Futebol", "soccerball", 0x2c7a45, "Partida ou treino, chutando com os pés"), (.chem, "Química", "atom", 0x6a3fb0, "Junte átomos e forme moléculas")]
 
     private lazy var appsP = Panel(CGSize(width: 1390, height: 950), width: 1.6, back: UIColor(red: 0.26, green: 0.235, blue: 0.28, alpha: 0.72), radius: 70) { [unowned self] p in
@@ -989,7 +1104,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
             p.fill(CGRect(x: x - 66, y: y - 66, width: 132, height: 132), Ink.hex(a.3), 34); p.icon(a.2, x, y, 58, .white); p.say(a.1, x, y + 98, 33, .centre, bold: true)
             if app == a.0 { p.fill(CGRect(x: x - 5, y: y + 121, width: 10, height: 10), Ink.text, 5) }
         }
-        for (i, s) in Site.allCases.enumerated() {
+        for (i, s) in Site.menu.enumerated() {
             // They follow on from the apps.
             let n = Self.list.count + i, x = 175 + CGFloat(n % 5) * 260, y = 124 + CGFloat(n / 5) * 262
             if p.area("w" + s.rawValue, CGRect(x: x - 126, y: y - 104, width: 252, height: 244), { self.open(s) }) { info = s.help; p.fill(CGRect(x: x - 118, y: y - 98, width: 236, height: 232), UIColor(red: 0.82, green: 0.78, blue: 0.88, alpha: 0.3), 34) }
@@ -1001,7 +1116,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         p.say(info, 695, 896, 31, .centre, Ink.hex(0xd6d0de))
     }
 
-    private lazy var dock = Panel(CGSize(width: 1060, height: 236), width: 1.4, radius: 118) { [unowned self] p in
+    private lazy var dock = Panel(CGSize(width: 1264, height: 236), width: 1.55, radius: 118) { [unowned self] p in
         @MainActor func item(_ id: String, _ name: String, _ icon: String, _ x: CGFloat, _ on: Bool, _ act: @escaping @MainActor () -> Void) {
             let h = p.area(id, CGRect(x: x - 97, y: 20, width: 194, height: 196), act)
             if h || on { p.fill(CGRect(x: x - 62, y: 46, width: 124, height: 78), h ? Ink.hex(0x6a6478) : Ink.hex(0x3a3548), 39) }
@@ -1012,6 +1127,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         item("ia", "Assistente", "sparkles", 530, false) { self.sheet = .assistant; self.menu = false }
         item("cam", "Câmera", "eye.fill", 732, cfg.room) { self.cfg.room.toggle(); self.cfg.save() }
         item("hand", "Mãos", "hand.raised.fill", 935, cfg.hands) { self.cfg.hands.toggle(); self.cfg.save(); self.replan() }
+        item("pad", "iPad", "ipad.landscape", 1138, false) { self.volume.begin(); self.sheet = .pad; self.menu = false }
         p.fill(CGRect(x: 430, y: 66, width: 3, height: 104), Ink.hex(0x3a3645), 1); p.fill(CGRect(x: 632, y: 66, width: 3, height: 104), Ink.hex(0x3a3645), 1)
     }
 
@@ -1122,6 +1238,92 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         p.pill("plain", "Porta pronta", CGRect(x: 30, y: 132, width: 360, height: 88)) { self.plainDoor() }
     }
 
+    /// Everything there is to watch.
+    private lazy var pickP = Panel(CGSize(width: 1390, height: 800), width: 1.6, radius: 70) { [unowned self] p in
+        p.say("O que vamos ver?", 60, 74, 48, bold: true)
+        p.pill("deep", "Cinema 3D", CGRect(x: 930, y: 38, width: 310, height: 74), on: film.deep, icon: "view.3d", px: 32) { self.setDeep(true); self.myFilm() }
+        p.pill("x", "", CGRect(x: 1266, y: 38, width: 74, height: 74), icon: "xmark", px: 32) { if self.desk.onScreen != nil || Settings.videoURL != nil { self.chosen() } else { self.open(.lobby) } }
+        @MainActor func card(_ i: Int, _ id: String, _ name: String, _ colour: Int, icon: String?, _ act: @escaping @MainActor () -> Void) {
+            let r = CGRect(x: 50 + CGFloat(i % 5) * 262, y: 140 + CGFloat(i / 5) * 178, width: 242, height: 158), hot = p.area(id, r, act), last = self.cfg.stream == id
+            if hot || last { p.fill(r.insetBy(dx: -7, dy: -7), hot ? Ink.hex(0x5fe3f2) : Ink.lilac, 41) }
+            p.fill(r, Ink.hex(colour), 34)
+            if let icon { p.icon(icon, r.midX, r.midY - 26, 42, .white) }
+            p.say(name, r.midX, icon == nil ? r.midY : r.midY + 36, 34, .centre, bold: true, .white, max: 214)
+        }
+        for (i, s) in Stream.all.enumerated() { card(i, s.id, s.name, s.colour, icon: nil) { self.tune(s) } }
+        let n = Stream.all.count
+        card(n, "site", "Outro site", 0x2f6fd0, icon: "globe") { self.tune(Stream.other) }
+        card(n + 1, "mine", "Meus vídeos", 0x4a4356, icon: "film") { self.myFilm() }
+        p.say(self.stereo ? "Com visor, os vídeos destes sites ficam pretos. Para o visor, use Meus vídeos." : "Entre uma vez em cada conta. Ela fica guardada neste iPad.", 695, 730, 30, .centre, self.stereo ? Ink.hex(0xffc46b) : Ink.soft, max: 1290)
+    }
+
+    private func playPage() {
+        desk.onScreen?.film { [weak self] did in
+            guard let self else { return }
+            if let did { playing = did; barUntil = did ? 0 : now + 6 } else { toast("Ainda não há um vídeo aberto nesta página.") }
+            dirty()
+        }
+    }
+
+    /// The service's own app shows everything it can, but outside of the glasses.
+    private func pageInApp() {
+        guard let u = desk.onScreen?.web.url else { return }
+        desk.onScreen?.film(false); playing = false
+        Outside.go(u, app: true) { [weak self] ok in if !ok { self?.toast("O app deste serviço não está instalado, ou não abre este endereço.") } }
+    }
+
+    // MARK: the iPad itself
+
+    private var brightness: Float {
+        get { Float((view.window?.windowScene?.screen ?? UIScreen.main).brightness) }
+        set { (view.window?.windowScene?.screen ?? UIScreen.main).brightness = CGFloat(max(0.03, min(1, newValue))); dirty() }
+    }
+
+    private func leaveFor(_ link: String, _ name: String) {
+        Outside.open(link) { [weak self] ok in if !ok { self?.toast("Não consegui abrir \(name). Talvez não esteja instalado.") } }
+    }
+
+    private func runShortcut(_ name: String) {
+        guard let u = Outside.shortcut(name) else { return }
+        Outside.go(u) { [weak self] ok in if !ok { self?.toast("Não consegui abrir o app Atalhos.") } }
+    }
+
+    private func addShortcut() {
+        hear("Diga o nome do atalho, igual ao que está no app Atalhos.") { [weak self] t in
+            guard let self else { return }
+            let name = t.trimmingCharacters(in: CharacterSet(charactersIn: " .,!?")); guard !name.isEmpty else { return }
+            cfg.shortcuts = (cfg.shortcuts ?? []).filter { $0 != name } + [name]; cfg.save(); toast("Atalho “\(name)” no painel."); dirty()
+        }
+    }
+
+    private lazy var padP = Panel(CGSize(width: 1100, height: 900), width: 1.45) { [unowned self] p in
+        p.say("iPad", 48, 62, 40, bold: true); p.pill("x", "", CGRect(x: 1004, y: 26, width: 68, height: 68), icon: "xmark", px: 30) { self.sheet = .none }
+        @MainActor func bar(_ id: String, _ y: CGFloat, _ low: String, _ high: String, _ part: Float, _ set: @escaping @MainActor (Float) -> Void) {
+            let n = 20, x0: CGFloat = 130, w: CGFloat = 840
+            var aim: Float?
+            for i in 0..<n { let v = Float(i + 1) / Float(n); if p.area("\(id)\(i)", CGRect(x: x0 + w * CGFloat(i) / CGFloat(n), y: y, width: w / CGFloat(n), height: 78), { set(v) }) { aim = v } }
+            let full = w * CGFloat(max(0.03, min(1, part)))
+            p.fill(CGRect(x: x0, y: y + 20, width: w, height: 38), Ink.button, 19); p.fill(CGRect(x: x0, y: y + 20, width: full, height: 38), Ink.lilac, 19)
+            if let aim { p.fill(CGRect(x: x0 + w * CGFloat(aim) - 19, y: y + 20, width: 38, height: 38), Ink.hex(0x5fe3f2), 19) }
+            p.icon(low, 78, y + 39, 32, Ink.soft); p.icon(high, 1022, y + 39, 36, Ink.soft)
+        }
+        bar("b", 110, "sun.min.fill", "sun.max.fill", self.brightness) { self.brightness = $0 }
+        bar("v", 200, "speaker.fill", "speaker.wave.3.fill", self.volume.level) { self.volume.begin(); if !self.volume.set($0, self.now) { self.toast("Não consegui mudar o volume.") } }
+        for (i, a) in Outside.apps.enumerated() {
+            let r = CGRect(x: 48 + CGFloat(i % 6) * 169, y: 300 + CGFloat(i / 6) * 160, width: 158, height: 148)
+            let hot = p.area("a\(i)", r) { self.leaveFor(a.link, a.name) }
+            if hot { p.fill(r, Ink.hot, 30) }
+            p.fill(CGRect(x: r.midX - 42, y: r.minY + 12, width: 84, height: 84), Ink.hex(a.colour), 24); p.icon(a.icon, r.midX, r.minY + 54, 36, .white); p.say(a.name, r.midX, r.minY + 122, 25, .centre, bold: true, max: 150)
+        }
+        let mine = Array((self.cfg.shortcuts ?? []).suffix(5))
+        p.say("Meus atalhos", 48, 654, 31, bold: true)
+        for i in 0...mine.count {
+            let r = CGRect(x: 48 + CGFloat(i % 3) * 338, y: 684 + CGFloat(i / 3) * 86, width: 328, height: 76)
+            if i < mine.count { let s = mine[i]; p.pill("s\(i)", s, r, icon: "bolt.fill", px: 27) { self.runShortcut(s) } } else { p.pill("new", "Adicionar", r, icon: "mic.fill", px: 27) { self.addShortcut() } }
+        }
+        p.say("Abrir um app ou um atalho sai do Óculos. Ao voltar, está tudo no lugar.", 550, 874, 25, .centre, Ink.soft, max: 1000)
+    }
+
     private lazy var cineP = Panel(CGSize(width: 1100, height: 330), width: 1.2, radius: 60) { [unowned self] p in
         let page = desk.onScreen != nil, has = Settings.videoURL != nil && !page
         func clock(_ s: Double) -> String { let n = Int(max(0, s)); return n >= 3600 ? String(format: "%d:%02d:%02d", n / 3600, n / 60 % 60, n % 60) : String(format: "%d:%02d", n / 60, n % 60) }
@@ -1135,13 +1337,19 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
             p.pill("back", "", CGRect(x: 30, y: 108, width: 110, height: 92), icon: "gobackward.10", px: 38) { self.film.jump(-10) }
             p.pill("play", "", CGRect(x: 150, y: 108, width: 150, height: 92), on: true, icon: film.playing ? "pause.fill" : "play.fill", px: 40) { self.film.toggle() }
             p.pill("ahead", "", CGRect(x: 310, y: 108, width: 110, height: 92), icon: "goforward.10", px: 38) { self.film.jump(10) }
-            p.pill("reel", film.format.name, CGRect(x: 440, y: 108, width: 630, height: 92)) { self.film.changeReel() }
+            p.pill("deep", "3D", CGRect(x: 440, y: 108, width: 170, height: 92), on: film.deep, icon: "view.3d", px: 34) { self.setDeep(!self.film.deep) }
+            p.pill("reel", film.format.name, CGRect(x: 620, y: 108, width: 450, height: 92)) { self.film.changeReel() }
         } else {
-            p.say(page ? "YouTube na tela" : "Cinema", 40, 60, 42, bold: true)
-            p.text(page ? "Escolha e toque o vídeo na própria tela." : "Escolha um vídeo das suas Fotos ou veja o YouTube na tela gigante.", CGRect(x: 40, y: 104, width: 1020, height: 92), 32, Ink.soft)
+            p.say(page ? "\(desk.onScreen?.name ?? "Página") na tela" : "Cinema", 40, 56, 42, bold: true, max: 1000)
+            if page {
+                p.pill("film", playing ? "Pausar" : "Tocar", CGRect(x: 30, y: 108, width: 270, height: 92), on: true, icon: playing ? "pause.fill" : "play.fill", px: 28) { self.playPage() }
+                p.pill("outside", "Abrir no app", CGRect(x: 310, y: 108, width: 270, height: 92), icon: "arrow.up.forward.app", px: 28) { self.pageInApp() }
+                p.pill("write", "Teclado", CGRect(x: 590, y: 108, width: 250, height: 92), icon: "keyboard", px: 28) { self.barUntil = 0; self.desk.openKeys(address: false) }
+                p.pill("again", "Recarregar", CGRect(x: 850, y: 108, width: 220, height: 92), px: 28) { self.barUntil = 0; self.desk.onScreen?.web.reload() }
+            } else { p.text("Escolha um vídeo das suas Fotos, ou um streaming para ver na tela gigante.", CGRect(x: 40, y: 104, width: 1020, height: 92), 32, Ink.soft) }
         }
         p.pill("pick", "Meus vídeos", CGRect(x: 30, y: 216, width: 270, height: 88), on: !has && !page, icon: "film", px: 28) { self.pickFilm() }
-        p.pill("tube", page ? "Voltar ao filme" : "YouTube", CGRect(x: 310, y: 216, width: 270, height: 88), px: 28) { if page { self.desk.setTheatre(nil, head: self.head) } else { self.showPage(.youtube) } }
+        p.pill("tube", "Streamings", CGRect(x: 310, y: 216, width: 270, height: 88), icon: "popcorn.fill", px: 28) { self.choose() }
         p.pill("seat", seat.name, CGRect(x: 590, y: 216, width: 250, height: 88), icon: "chair.fill", px: 28) { self.cfg.seat = (self.seat.rawValue + 1) % Cinema.Seat.allCases.count; self.cfg.save(); self.sit() }
         p.pill("lamp", "Luzes", CGRect(x: 850, y: 216, width: 220, height: 88), on: cfg.lamps ?? false, icon: "lightbulb.fill", px: 28) { self.cfg.lamps = !(self.cfg.lamps ?? false); self.cfg.save() }
     }

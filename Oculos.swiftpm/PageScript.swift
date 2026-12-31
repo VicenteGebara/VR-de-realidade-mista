@@ -92,7 +92,16 @@ enum PageScript {
         }
         window.scrollBy({ left: dx, top: dy, behavior: 'instant' }); return true;
       };
-      window.oculos = { tap: (fx, fy) => press(...place(fx, fy)), press, type, erase, enter, scroll, writing: () => writes(active()) };
+      // The largest video of the page, also inside parts that hide what they are made of.
+      const videos = (root, out) => { for (const e of root.querySelectorAll('*')) { if (e.tagName === 'VIDEO') out.push(e); if (e.shadowRoot) videos(e.shadowRoot, out); } return out; };
+      const video = on => {
+        const size = v => { const r = v.getBoundingClientRect(); return r.width * r.height; };
+        const v = videos(document, []).filter(v => v.readyState > 0).sort((a, b) => size(b) - size(a))[0]; if (!v) return 0;
+        if (on === undefined) on = v.paused;
+        if (on) { const p = v.play(); if (p) p.catch(() => {}); } else v.pause();
+        return on ? 1 : 2;
+      };
+      window.oculos = { tap: (fx, fy) => press(...place(fx, fy)), press, type, erase, enter, scroll, video, writing: () => writes(active()) };
       if (window !== top && window.webkit && webkit.messageHandlers && webkit.messageHandlers.frame) webkit.messageHandlers.frame.postMessage(location.href);
     })();
     """#

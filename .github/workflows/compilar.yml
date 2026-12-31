@@ -1,0 +1,20 @@
+name: Compilar
+on:
+  push:
+    branches: [claude/teste-de-compilacao]
+permissions:
+  contents: read
+jobs:
+  ipad:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar
+        working-directory: Oculos.swiftpm
+        run: |
+          xcodebuild -version; swift --version
+          set -o pipefail
+          xcodebuild -scheme Oculos -destination 'generic/platform=iOS' -derivedDataPath /tmp/dd CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build > /tmp/log.txt 2>&1 || falhou=1
+          grep -E "error:|\*\* BUILD" /tmp/log.txt | sort -u | head -60
+          [ -z "$falhou" ] || { tail -40 /tmp/log.txt; exit 1; }

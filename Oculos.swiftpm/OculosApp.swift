@@ -20,10 +20,12 @@ struct HomeView: View {
     @State private var word = Computer.password
     @State private var city = Settings.shared.city ?? ""
     @State private var cityNote = ""
+    @State private var shortcuts = HomeView.names
     @State private var link: RemoteScreen?
     @State private var verdict = ""
     @State private var model = Settings.shared.model
 
+    private static var names: String { let all: [String] = Settings.shared.shortcuts ?? []; return all.joined(separator: ", ") }
     private let lilac = Color(red: 0.77, green: 0.65, blue: 1)
     private let ink = Color(red: 0.17, green: 0.12, blue: 0.27)
     private let card = Color(red: 0.14, green: 0.13, blue: 0.17)
@@ -44,6 +46,7 @@ struct HomeView: View {
                 monitorsPart
                 widgetsPart
                 windowsPart
+                padPart
                 helpPart
                 Text("Ande só em espaço livre e plano, longe de escadas e vidro, com alguém por perto. Pare se sentir enjoo.")
                     .font(.footnote).foregroundStyle(.secondary)
@@ -55,12 +58,19 @@ struct HomeView: View {
             if case .success(let url) = result { Settings.importVideo(url) { videoName = Settings.videoURL?.lastPathComponent } }
         }
         .fullScreenCover(item: $mode) { m in
-            GlassesScreen(stereo: m.stereo) { mode = nil }.ignoresSafeArea().persistentSystemOverlays(.hidden).statusBarHidden()
+            GlassesScreen(stereo: m.stereo) { leave() }.ignoresSafeArea().persistentSystemOverlays(.hidden).statusBarHidden()
         }
         .onAppear {
             // Lets an automatic test open one screen directly.
             if UserDefaults.standard.string(forKey: "cena") != nil { mode = Mode(stereo: UserDefaults.standard.bool(forKey: "visor")) }
         }
+    }
+
+    /// Back from the glasses. A shortcut may have been added there.
+    private func leave() {
+        mode = nil
+        let names: [String] = Settings.shared.shortcuts ?? []
+        shortcuts = names.joined(separator: ", ")
     }
 
     private var filmPart: some View {
@@ -116,10 +126,11 @@ struct HomeView: View {
         section("Vários monitores") {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Cada monitor do Windows vira uma janela ao seu redor. Se você já tem dois ligados no computador, eles aparecem sozinhos.")
-                Text("Para criar monitores que não existem, instale no Windows o Virtual Driver Control, em github.com/VirtualDrivers/Virtual-Display-Driver. Nele, escolha “Download & install” e depois quantos monitores quer. O Óculos mostra até 8 de 1920 pontos de largura ao mesmo tempo.")
-                Text("Nas Configurações do Windows, em Sistema, Tela, escolha “Estender estas telas”, deixe todas lado a lado, na mesma altura e com a mesma resolução.")
+                Text("Para criar e tirar monitores daqui, sem abrir as Configurações, instale no Windows, uma vez só, o ajudante “Oculos Monitores”. Depois use os botões de tela com + e com −, na barra da janela do computador.")
+                Text("O ajudante precisa do Virtual Driver Control. Instale no Windows o Virtual Driver Control, em github.com/VirtualDrivers/Virtual-Display-Driver. Nele, escolha “Download & install”. O Óculos mostra até 8 de 1920 pontos de largura ao mesmo tempo.")
+                Text("Nas Configurações do Windows, em Sistema, Tela, escolha “Estender estas telas”, deixe todas lado a lado. Elas podem ter tamanhos e alturas diferentes: o Óculos procura sozinho onde cada uma começa. Se uma delas ficar preta, ponha a “Escala” de todas em 100% nessa mesma página.")
                 Text("Há três formatos: normal, largo curvo e ultralargo curvo. Para ganhar mesmo mais espaço, escolha no Windows uma resolução larga (2560 × 1080) ou ultralarga (3840 × 1080 ou 5120 × 1440). O botão de panorama, na barra da janela, troca o formato.")
-                Text("Se a divisão sair errada, o botão das três telas, na barra da janela, muda o número de monitores.")
+                Text("Se a divisão sair errada, o botão das três telas, na barra da janela, troca entre o corte automático e um número de monitores iguais.")
             }.font(.footnote).foregroundStyle(.secondary)
         }
     }
@@ -136,9 +147,9 @@ struct HomeView: View {
 
     private var windowsPart: some View {
         section("Janelas") {
-            Text("As contas que você abrir nas janelas ficam guardadas só neste iPad.").font(.footnote).foregroundStyle(.secondary)
+            Text("As contas que você abrir nas janelas e no cinema ficam guardadas só neste iPad, e as janelas e os widgets voltam sozinhos quando você entra de novo.").font(.footnote).foregroundStyle(.secondary)
             Button(cleared ? "Contas apagadas" : "Sair das contas das janelas") {
-                WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) { cleared = true }
+                Logins.forget { cleared = true }
             }.disabled(cleared)
         }
     }
@@ -154,13 +165,14 @@ struct HomeView: View {
                 Text("• Sem pinça: levante só o indicador, aponte e espere um instante para escolher.")
                 Text("• Janelas: abra Navegador, Spotify, WhatsApp ou YouTube no menu. Feche o punho sobre uma janela para levá-la, e levante dois dedos para rolar a página. Para mudar o tamanho, segure a barra dela com uma pinça e faça outra pinça com a outra mão, ou use as lupas. O botão com as setas deixa a janela em tela cheia.")
                 Text("• Computador: a pinça clica, duas pinças seguidas no mesmo lugar são um clique duplo, e a pinça parada por um instante é o botão direito. Pinça e arrastar arrasta com o mouse, ou rola a página se você ligar o botão das setas. Dois dedos levantados também rolam.")
-                Text("• Widgets: pinça e arraste para levar um widget. Perto de uma parede que o iPad já viu, ele prende nela. Use “Guardar sala”, nos Ajustes de dentro, para ele voltar no mesmo lugar. Aponte para um widget para ver o X que o tira. Pode pôr quantos quiser.")
+                Text("• Widgets: pinça e arraste para levar um widget. Perto de uma parede que o iPad já viu, ele prende nela. Ele volta sozinho para o mesmo lugar quando você entra de novo. Aponte para um widget para ver o X que o tira. Pode pôr quantos quiser.")
                 Text("• Teclado: aponte ou faça a pinça nas teclas. Em iPads com LiDAR, também dá para empurrar as teclas com o dedo. “Falar” escreve o que você diz, e só o Enter envia.")
                 Text("• Cubos: arraste para levar, toque para mudar a cor, o tamanho ou apagar.")
                 Text("• Guardar sala, nos Ajustes de dentro: seus objetos e desenhos voltam no mesmo lugar na próxima vez.")
                 Text("• Futebol: ponha os pés nas marcas do chão para o iPad aprender seu calçado, e mantenha a bola à vista ao chutar.")
                 Text("• Química: pegue um átomo e encoste em outro. O catálogo monta moléculas prontas. Toque numa delas para ver a ficha.")
-                Text("• Cinema: escolha um vídeo das suas Fotos ou o YouTube e veja numa tela gigante. Junte os dedos para abrir os controles. O YouTube só aparece sem visor.")
+                Text("• Cinema: escolha um streaming, entre na sua conta e veja numa tela gigante, ou use um vídeo das suas Fotos. Junte os dedos fora da tela para abrir os controles. Os streamings só aparecem sem visor.")
+                Text("• Cinema 3D: o botão 3D mostra em 3D os seus filmes gravados em 3D, lado a lado ou em cima e embaixo, e dá um pouco de profundidade aos comuns. Com visor funciona direto. Sem visor, precisa de óculos de papel vermelho e azul. Os streamings ficam em 2D.")
                 Text("• Portal: escolha “Desenhar porta”, contorne a porta no ar e ande até ela.")
             }
         }
@@ -170,6 +182,19 @@ struct HomeView: View {
         cityNote = "Buscando…"
         Task { @MainActor in
             if let p = await Weather.find(city) { city = p.name; cityNote = "Cidade: \(p.name)."; Settings.shared.city = p.name; Settings.shared.spot = [p.lat, p.lon]; Settings.shared.save() } else { cityNote = "Não encontrei essa cidade." }
+        }
+    }
+
+    private var padPart: some View {
+        section("Controlar o iPad") {
+            TextField("Nomes dos seus atalhos, separados por vírgula", text: $shortcuts)
+                .textFieldStyle(.roundedBorder).autocorrectionDisabled()
+                .onChange(of: shortcuts) { _, v in Settings.shared.shortcuts = Outside.names(v); Settings.shared.save() }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("No menu de dentro, “iPad” muda o brilho e o volume, abre outros apps e roda seus atalhos.")
+                Text("Crie os atalhos no app Atalhos da Apple: eles ligam o Wi-Fi, o Não Perturbe, a luz da casa e muito mais. Se a última ação for “Abrir App: Óculos”, você volta para cá sozinho.")
+                Text("O iPadOS não deixa nenhum app tocar nos botões de outro app. Para usar o iPad inteiro sem as mãos, a Apple tem o Controle por Voz, em Ajustes, Acessibilidade.")
+            }.font(.footnote).foregroundStyle(.secondary)
         }
     }
 
