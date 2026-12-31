@@ -56,22 +56,40 @@ final class Space: World {
         return k < 0.4 ? mix3(V3(0.62, 0.74, 1), V3(1, 0.98, 0.97), (k + 0.3) / 0.7) : mix3(V3(1, 0.98, 0.95), V3(1, 0.62, 0.36), (k - 0.4) / 1.4)
     }
 
-    private static func dots(_ p: [V3], _ c: [V3], _ size: CGFloat) -> SCNGeometry {
-        let col = c.flatMap { [$0.x, $0.y, $0.z, 1] }, d = col.withUnsafeBufferPointer { Data(buffer: $0) }
-        let s = SCNGeometrySource(data: d, semantic: .color, vectorCount: c.count, usesFloatComponents: true, componentsPerVector: 4, bytesPerComponent: 4, dataOffset: 0, dataStride: 16)
-        let e = SCNGeometryElement(indices: (0..<Int32(p.count)).map { $0 }, primitiveType: .point); e.pointSize = 1; e.minimumPointScreenSpaceRadius = size; e.maximumPointScreenSpaceRadius = size
-        let g = SCNGeometry(sources: [SCNGeometrySource(vertices: p.map { SCNVector3($0) }), s], elements: [e]), m = SCNMaterial(); m.lightingModel = .constant; m.diffuse.contents = UIColor.white; m.blendMode = .add; m.writesToDepthBuffer = false; g.firstMaterial = m; return g
+    /// Small lights as real shapes: points of one pixel are not drawn on every iPad. On the dome they face its middle; elsewhere each is a tiny solid.
+    private static func dots(_ p: [V3], _ c: [V3], _ r: Float, dome: Bool) -> SCNGeometry {
+        var v: [V3] = [], col: [SIMD4<Float>] = [], uv: [CGPoint] = [], idx: [Int32] = []; let each = 4; v.reserveCapacity(p.count * each); col.reserveCapacity(p.count * each)
+        let solid: [V3] = [V3(1, 1, 1), V3(1, -1, -1), V3(-1, 1, -1), V3(-1, -1, 1)], corner: [CGPoint] = [CGPoint(x: 0, y: 0), CGPoint(x: 1, y: 0), CGPoint(x: 1, y: 1), CGPoint(x: 0, y: 1)]
+        for i in p.indices {
+            let b = Int32(v.count), q = p[i], k = SIMD4<Float>(c[i], 1)
+            if dome {
+                let n = simd_normalize(q), a = simd_normalize(simd_cross(abs(n.y) > 0.9 ? V3(1, 0, 0) : V3(0, 1, 0), n)) * r, u = simd_cross(n, simd_normalize(a)) * r
+                v += [q - a - u, q + a - u, q + a + u, q - a + u]; uv += corner; idx += [b, b + 1, b + 2, b, b + 2, b + 3]
+            } else { for w in solid { v.append(q + w * r) }; idx += [b, b + 1, b + 2, b, b + 2, b + 3, b, b + 3, b + 1, b + 1, b + 3, b + 2] }
+            for _ in 0..<each { col.append(k) }
+        }
+        let d = col.withUnsafeBufferPointer { Data(buffer: $0) }
+        var from = [SCNGeometrySource(vertices: v.map { SCNVector3($0) }), SCNGeometrySource(data: d, semantic: .color, vectorCount: col.count, usesFloatComponents: true, componentsPerVector: 4, bytesPerComponent: 4, dataOffset: 0, dataStride: 16)]
+        if dome { from.append(SCNGeometrySource(textureCoordinates: uv)) }
+        let g = SCNGeometry(sources: from, elements: [SCNGeometryElement(indices: idx, primitiveType: .triangles)]), m = SCNMaterial()
+        m.lightingModel = .constant; if dome { m.diffuse.contents = spark } else { m.diffuse.contents = UIColor.white }; m.blendMode = .add; m.isDoubleSided = true; m.writesToDepthBuffer = false; g.firstMaterial = m; return g
+    }
+    private static let spark: UIImage = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32)).image { c in
+        UIColor.black.setFill(); c.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+        let tones: [CGColor] = [UIColor.white.cgColor, UIColor(white: 0.85, alpha: 1).cgColor, UIColor(white: 0.16, alpha: 1).cgColor, UIColor.black.cgColor]
+        let g = CGGradient(colorsSpace: nil, colors: tones as CFArray, locations: [0, 0.22, 0.5, 1])!, mid = CGPoint(x: 16, y: 16)
+        c.cgContext.drawRadialGradient(g, startCenter: mid, startRadius: 0, endCenter: mid, endRadius: 16, options: [])
     }
 
     private func makeStars() {
         let r: Float = 80
-        for (lo, hi, size) in [(Float(-9), Float(1.3), CGFloat(3.6)), (1.3, 2.5, 2.7), (2.5, 3.8, 1.9), (3.8, 5, 1.3), (5, 9, 0.9)] {
+        for (lo, hi, size) in [(Float(-9), Float(1.3), Float(0.46)), (1.3, 2.5, 0.33), (2.5, 3.8, 0.24), (3.8, 5, 0.17), (5, 9, 0.12)] {
             let s = stars.filter { $0.mag > lo && $0.mag <= hi }; guard !s.isEmpty else { continue }
-            let n = SCNNode(geometry: Space.dots(s.map { $0.way * r }, s.map { Space.tint($0.colour) * max(0.28, min(1, 1.25 - $0.mag * 0.16)) }, size)); n.renderingOrder = -40; dome.addChildNode(n)
+            let n = SCNNode(geometry: Space.dots(s.map { $0.way * r }, s.map { Space.tint($0.colour) * max(0.28, min(1, 1.25 - $0.mag * 0.16)) }, size, dome: true)); n.renderingOrder = -40; dome.addChildNode(n)
         }
         // The Milky Way behind them. Its picture lies along the galaxy, so it is turned to the stars.
-        if let i = Kept.picture("astro_way") {
-            let g = Shapes.dome(degrees: 360, u: 0...1, v: 0...1, radius: 90), m = SCNMaterial(); m.lightingModel = .constant; m.diffuse.contents = i; m.diffuse.intensity = 0.55; m.isDoubleSided = true; m.writesToDepthBuffer = false; g.firstMaterial = m
+        if let i = Kept.picture("astro_glow") {
+            let g = Shapes.dome(degrees: 360, u: 0...1, v: 0...1, radius: 90), m = SCNMaterial(); m.lightingModel = .constant; m.diffuse.contents = i; m.diffuse.intensity = 1.4; m.isDoubleSided = true; m.writesToDepthBuffer = false; g.firstMaterial = m
             let n = SCNNode(geometry: g); n.renderingOrder = -50
             func way(_ ra: Float, _ dec: Float) -> V3 { let a = ra * .pi / 180, d = dec * .pi / 180; return V3(cos(d) * cos(a), cos(d) * sin(a), sin(d)) }
             let centre = way(266.405, -28.936), pole = way(192.859, 27.128); n.simdOrientation = simd_quatf(simd_float3x3(columns: (simd_cross(pole, -centre), pole, -centre))); dome.addChildNode(n)
@@ -149,13 +167,13 @@ final class Space: World {
             if let m = n.geometry?.firstMaterial, let night = Kept.picture("astro_earth_night") {
                 m.emission.contents = night
                 // The lights of the cities only show where it is night.
-                m.shaderModifiers = [.surface: "uniform float3 sol;\nfloat3 l = normalize((scn_frame.viewTransform * float4(sol, 0.0)).xyz);\n_surface.emission.rgb *= smoothstep(0.08, -0.22, dot(normalize(_surface.normal), l)) * 1.6;"]
+                m.shaderModifiers = [.surface: "#pragma arguments\nfloat3 sol;\n#pragma body\nfloat3 l = normalize((scn_frame.viewTransform * float4(sol, 0.0)).xyz);\n_surface.emission.rgb *= smoothstep(0.08, -0.22, dot(normalize(_surface.normal), l)) * 1.6;"]
             }
             let c = SCNSphere(radius: CGFloat(r * 1.008)); c.segmentCount = 96; let m = Shapes.real(.white, rough: 1); m.lightingModel = .lambert; m.diffuse.contents = Kept.picture("astro_clouds"); m.blendMode = .alpha; m.writesToDepthBuffer = false; c.firstMaterial = m; let k = SCNNode(geometry: c); k.name = "clouds"; k.renderingOrder = 2; n.addChildNode(k)
         }
         if let air = ["earth": 0x6fb4ff, "venus": 0xffdf9a, "mars": 0xffa878, "uranus": 0xa8f0f0, "neptune": 0x5f8cff][p.id] {
-            let s = SCNSphere(radius: CGFloat(r * 1.035)); s.segmentCount = 96; let m = SCNMaterial(); m.lightingModel = .constant; m.diffuse.contents = Ink.hex(air); m.blendMode = .add; m.writesToDepthBuffer = false
-            m.shaderModifiers = [.surface: "uniform float3 sol;\nfloat3 l = normalize((scn_frame.viewTransform * float4(sol, 0.0)).xyz);\nfloat edge = 1.0 - abs(dot(normalize(_surface.normal), normalize(_surface.view)));\n_surface.diffuse.rgb *= pow(edge, 3.0) * smoothstep(-0.25, 0.35, dot(normalize(_surface.normal), l)) * 0.9;"]
+            let s = SCNSphere(radius: CGFloat(r * 1.035)); s.segmentCount = 96; let m = SCNMaterial(); m.lightingModel = .lambert; m.diffuse.contents = UIColor.black; m.emission.contents = Ink.hex(air); m.blendMode = .add; m.writesToDepthBuffer = false
+            m.shaderModifiers = [.surface: "#pragma arguments\nfloat3 sol;\n#pragma body\nfloat3 l = normalize((scn_frame.viewTransform * float4(sol, 0.0)).xyz);\nfloat edge = 1.0 - abs(dot(normalize(_surface.normal), normalize(_surface.view)));\n_surface.emission.rgb *= pow(edge, 3.0) * smoothstep(-0.25, 0.35, dot(normalize(_surface.normal), l)) * 0.9;"]
             s.firstMaterial = m; let a = SCNNode(geometry: s); a.renderingOrder = 3; tilt.addChildNode(a)
         }
         for (i, q) in Sky.moons.filter({ $0.of == id }).enumerated() {
@@ -202,7 +220,7 @@ final class Space: World {
             p.append(V3(cos(a) * r + off * rnd(), bell() * 0.018, sin(a) * r + off)); let young = rnd()
             c.append((young > 0.93 ? V3(1, 0.35, 0.5) : young > 0.5 ? V3(0.6, 0.75, 1) : V3(1, 0.93, 0.8)) * (0.22 + rnd() * 0.5) * (1.15 - r * 0.6))
         }
-        let n = SCNNode(geometry: Space.dots(p, c, 1.4)); n.name = "disk"; galaxy.addChildNode(n)
+        let n = SCNNode(geometry: Space.dots(p, c, 0.0022, dome: false)); n.name = "disk"; galaxy.addChildNode(n)
         // The Sun is 26,700 light years from the middle, on a disk some 50,000 across from the middle.
         let sun = SCNNode(geometry: SCNSphere(radius: 0.008)); sun.geometry?.firstMaterial = Shapes.paint(Ink.hex(0x5fe3f2)); sun.simdPosition = V3(0.38, 0, 0.38); n.addChildNode(sun)
         let w = words("Você está aqui", 0.05, Ink.hex(0x5fe3f2), bold: true); w.name = "tag"; w.simdPosition.y = 0.05; sun.addChildNode(w)

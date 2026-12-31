@@ -129,11 +129,11 @@ final class ChessTable: World {
         func skin(_ i: UIImage, metal: CGFloat = 0, rough: CGFloat, clear: CGFloat) -> SCNMaterial { let m = Shapes.real(.white, metal: metal, rough: rough, clear: clear); m.diffuse.contents = i; m.diffuse.wrapS = .repeat; m.diffuse.wrapT = .repeat; return m }
         switch look {
         case 1:
-            let a = Stuff.marble(V3(0.93, 0.92, 0.90), V3(0.55, 0.55, 0.58)), b = Stuff.marble(V3(0.10, 0.13, 0.12), V3(0.55, 0.62, 0.58), seed: 4)
-            return Look(name: "Mármore", squares: (a, b), frame: b, pieces: (Shapes.real(Ink.hex(0xefebe3), rough: 0.22, clear: 0.8), Shapes.real(Ink.hex(0x16201c), rough: 0.18, clear: 0.8)))
+            let a = Stuff.marble(V3(0.80, 0.79, 0.77), V3(0.42, 0.42, 0.46)), b = Stuff.marble(V3(0.10, 0.13, 0.12), V3(0.55, 0.62, 0.58), seed: 4)
+            return Look(name: "Mármore", squares: (a, b), frame: b, pieces: (Shapes.real(Ink.hex(0xd6d1c6), rough: 0.22, clear: 0.8), Shapes.real(Ink.hex(0x16201c), rough: 0.18, clear: 0.8)))
         case 2:
             let a = Stuff.marble(V3(0.55, 0.57, 0.62), V3(0.7, 0.72, 0.76)), b = Stuff.marble(V3(0.05, 0.055, 0.07), V3(0.12, 0.13, 0.16), seed: 2)
-            return Look(name: "Metal", squares: (a, b), frame: b, pieces: (Shapes.real(Ink.hex(0xf1f1f4), metal: 1, rough: 0.16), Shapes.real(Ink.hex(0xc98b3a), metal: 1, rough: 0.2)))
+            return Look(name: "Metal", squares: (a, b), frame: b, pieces: (Shapes.real(Ink.hex(0xb9bcc6), metal: 1, rough: 0.24), Shapes.real(Ink.hex(0xc98b3a), metal: 1, rough: 0.2)))
         default:
             let a = Stuff.wood(V3(0.90, 0.74, 0.52), V3(0.72, 0.52, 0.32)), b = Stuff.wood(V3(0.42, 0.24, 0.14), V3(0.20, 0.10, 0.06), seed: 3)
             return Look(name: "Madeira", squares: (a, b), frame: Stuff.wood(V3(0.36, 0.19, 0.11), V3(0.16, 0.08, 0.05), seed: 7), pieces: (skin(Stuff.wood(V3(0.93, 0.79, 0.57), V3(0.80, 0.61, 0.39), seed: 9), rough: 0.35, clear: 0.7), skin(Stuff.wood(V3(0.30, 0.15, 0.09), V3(0.11, 0.05, 0.035), seed: 5), rough: 0.3, clear: 0.7)))

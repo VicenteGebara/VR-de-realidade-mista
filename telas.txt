@@ -1,1 +1,1 @@
-chess chess:NO:1 chess:NO:2 body space space:NO:1 space:NO:2 space:NO:3 space:NO:4 space:NO:5 gallery lab lab:NO:1 lab:NO:2 lab:NO:3 lab:NO:5 code files drones cine:NO:1 lobby:NO:9 lobby:NO:8 lobby:NO:7 lobby:NO:6 lobby:NO:5 chess:YES lab:YES:1
+chess:NO:1 chess:NO:2 body:NO:1 space space:NO:1 space:NO:2 space:NO:4 lab:NO:1 lab:NO:3 lab:NO:4 lab:NO:6 lab:NO:7 drones:NO:20 drones:YES:20 chem ball cubes paint lobby:YES:9

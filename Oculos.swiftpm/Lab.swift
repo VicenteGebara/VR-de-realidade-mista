@@ -27,7 +27,7 @@ final class Lab: World {
         case .graph: home = (0, -0.2, 1.6); pitch = 0.25; yaw = 0.5; buildGraph()
         case .engine: home = (0, -0.18, 1.1); pitch = 0.15; yaw = 0.6; buildEngine()
         case .gears: home = (0, -0.05, 1.15); buildGears()
-        case .bridge: home = (0, -0.18, 1.6); pitch = 0.15; yaw = 0.3; buildBridge()
+        case .bridge: home = (0, -0.18, 1.85); pitch = 0.15; yaw = 0.3; buildBridge()
         case .arms: home = (0, 0.1, 1.5); buildArms()
         case .charges: home = (0, -0.05, 1.2); buildCharges()
         case .shot: home = (0, -0.3, 1.7); buildShot()
@@ -204,7 +204,7 @@ final class Lab: World {
             }
             add(Shapes.plate(Shapes.round(0.02, 36), Shapes.round(0.006, 36), thick: 0.016), darkSteel, to: c, at: V3(-0.24, 0, 0), turn: simd_quatf(angle: .pi / 2, axis: V3(0, 1, 0))); stage.addChildNode(c); cams.append(c)
         }
-        blockN = part("bloco", "Bloco", "O corpo do motor. Aqui aparece como vidro. Em volta dos cilindros corre água para tirar o calor."); let glass = Shapes.real(Ink.hex(0x9fc4e8), rough: 0.25); glass.transparency = 0.07; glass.blendMode = .alpha; glass.writesToDepthBuffer = false; glass.isDoubleSided = false
+        blockN = part("bloco", "Bloco", "O corpo do motor. Aqui aparece como vidro. Em volta dos cilindros corre água para tirar o calor."); let glass = Shapes.glass(0x9fc4e8, 0.13)
         for i in 0..<4 { add(Shapes.plate(Shapes.round(0.0445, 56), Shapes.round(0.0395, 56), thick: 0.115, soft: true), glass, to: blockN, at: V3(x(i), 0.155, 0), turn: alongZ) }; add(box(0.42, 0.012, 0.11), glass, to: blockN, at: V3(0, 0.215, 0)); blockN.castsShadow = false; blockN.childNodes.forEach { $0.castsShadow = false; $0.renderingOrder = 6 }; stage.addChildNode(blockN)
         turn = 0; stage.simdPosition = V3(0, -0.06, 0); moveEngine(0)
     }

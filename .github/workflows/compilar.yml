@@ -40,7 +40,7 @@ jobs:
           for t in $(tr ' ' '\n' < telas.txt | awk 'NF && (NR-1)%3==${{ matrix.parte }}'); do
             IFS=: read c v m <<< "$t"; v=${v:-NO}
             xcrun simctl launch --terminate-running-process $DEV "$ID" -cena $c -visor $v -prova 1 -modo ${m:-0} > /dev/null || echo "nao abriu $t"
-            sleep 9; xcrun simctl io $DEV screenshot telas/$c-$v$m.png > /dev/null 2>&1
+            sleep $([ "${m:-0}" -ge 20 ] && echo 24 || echo 9); xcrun simctl io $DEV screenshot telas/$c-$v$m.png > /dev/null 2>&1
             sips -Z 1100 -s format jpeg -s formatOptions 62 telas/$c-$v$m.png --out /tmp/f.jpg > /dev/null; echo "FOTO $c-$v$m"; base64 -b 4000 -i /tmp/f.jpg; echo "FIM"
             xcrun simctl spawn $DEV launchctl list | grep -q "$ID" && echo "$t aberto" || echo "$t FECHOU"
           done

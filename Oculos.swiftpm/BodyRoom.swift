@@ -19,6 +19,7 @@ final class BodyRoom: World {
 
     override func enter() {
         sizes = 0.15...30; pitches = -1.3...1.3; size = 1; turner.addChildNode(inner); inner.addChildNode(loose); whole()
+        if CommandLine.arguments.contains("-prova"), UserDefaults.standard.integer(forKey: "modo") == 1 { ghost = true; on[0] = false }
         let shade = SCNNode(geometry: SCNPlane(width: 2.4, height: 2.4)), m = SCNMaterial(); m.lightingModel = .shadowOnly; shade.geometry?.firstMaterial = m
         shade.simdOrientation = simd_quatf(angle: -.pi / 2, axis: V3(1, 0, 0)); shade.castsShadow = false; inner.addChildNode(shade)
         guard model == nil, !loading else { return }
@@ -111,7 +112,7 @@ final class BodyRoom: World {
         guard let m = model, ghost, !alone, let p = m.parts.first(where: { $0.layer == 0 }) else { film.geometry = nil; return }
         if film.parent == nil { inner.addChildNode(film); film.castsShadow = false; film.renderingOrder = 20 }
         guard film.geometry == nil else { return }
-        let g = SCNGeometry(sources: Array(sources.prefix(2)), elements: [piece(p)]), s = Shapes.real(Ink.hex(0xbfe4ff), rough: 0.2); s.transparency = 0.16; s.isDoubleSided = false; s.writesToDepthBuffer = false; g.firstMaterial = s; film.geometry = g
+        let g = SCNGeometry(sources: Array(sources.prefix(2)), elements: [piece(p)]), s = Shapes.glass(0xbfe4ff, 0.14); g.firstMaterial = s; film.geometry = g
     }
 
     private func piece(_ p: BodyModel.Part) -> SCNGeometryElement {

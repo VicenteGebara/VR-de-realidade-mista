@@ -111,6 +111,12 @@ enum Shapes {
         c.cgContext.drawRadialGradient(g, startCenter: CGPoint(x: 32, y: 32), startRadius: 3, endCenter: CGPoint(x: 32, y: 32), endRadius: 32, options: [])
     }
 
+    /// Glass: a little of its colour, and the light of the lamps on it.
+    static func glass(_ c: Int, _ alpha: CGFloat) -> SCNMaterial {
+        let m = SCNMaterial(); m.lightingModel = .blinn; m.diffuse.contents = Ink.hex(c, alpha); m.specular.contents = UIColor(white: 0.35, alpha: 1); m.shininess = 0.6
+        m.blendMode = .alpha; m.transparencyMode = .aOne; m.writesToDepthBuffer = false; m.isDoubleSided = false; return m
+    }
+
     /// A plain room with soft lamps, only to be seen in things that shine.
     static func studio() -> UIImage {
         let f = UIGraphicsImageRendererFormat(); f.scale = 1; f.opaque = true
