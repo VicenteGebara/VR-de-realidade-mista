@@ -1,0 +1,21 @@
+name: Tempo
+on:
+  push:
+    branches: [claude/teste-de-compilacao]
+    paths: ['tempo.txt']
+permissions:
+  contents: read
+jobs:
+  tempo:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Medir
+        working-directory: Oculos.swiftpm
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"; sysctl -n hw.ncpu machdep.cpu.brand_string
+          time xcodebuild -scheme Oculos -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath /tmp/dd CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO -showBuildTimingSummary OTHER_SWIFT_FLAGS='$(inherited) -Xfrontend -debug-time-function-bodies -Xfrontend -debug-time-expression-type-checking' build > /tmp/log.txt 2>&1 || true
+          grep -E "error:|\*\* BUILD" /tmp/log.txt | sort -u | head; sed -n '/Build Timing Summary/,$p' /tmp/log.txt | head -30
+          grep -E '^[0-9.]+ms' /tmp/log.txt | sort -u > /tmp/t.txt; echo "SOMA POR ARQUIVO"; grep -vE 'invalid loc' /tmp/t.txt | sed -E 's#^([0-9.]+)ms[[:space:]]+.*/([A-Za-z]+\.swift):.*#\1 \2#' | awk '{s[$2]+=$1} END{for(f in s) print int(s[f]), f}' | sort -rn | head -25
+          echo "MAIS LENTOS"; sort -rn /tmp/t.txt | sed -E 's#/Users.*/##' | cut -c1-150 | awk '!v[$0]++' | head -70

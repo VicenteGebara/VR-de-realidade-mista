@@ -2,6 +2,7 @@ name: Compilar
 on:
   push:
     branches: [claude/teste-de-compilacao]
+    paths-ignore: ['tempo.txt', '.github/**']
 permissions:
   contents: read
 jobs:
