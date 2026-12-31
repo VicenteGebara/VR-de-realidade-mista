@@ -388,7 +388,7 @@ final class Lab: World {
     }
 
     private lazy var rightP = Panel(CGSize(width: 480, height: 620), width: 0.48) { [unowned self] p in
-        func body(_ t: String, _ y: CGFloat = 96, _ h: CGFloat = 330) { p.text(t, CGRect(x: 34, y: y, width: 412, height: h), 26, Ink.soft) }
+        @MainActor func body(_ t: String, _ y: CGFloat = 96, _ h: CGFloat = 330) { p.text(t, CGRect(x: 34, y: y, width: 412, height: h), 26, Ink.soft) }
         switch self.mode {
         case .graph:
             p.say("z =", 34, 52, 34, bold: true); let r = CGRect(x: 26, y: 84, width: 428, height: 120), hot = p.area("edit", r) { self.keys.panel.away.toggle() }; p.fill(r, hot ? Ink.hot : Ink.hex(0x0f0e13), 24); p.text(self.writing + (self.keys.panel.away ? "" : "|"), r.insetBy(dx: 18, dy: 14), 29)
