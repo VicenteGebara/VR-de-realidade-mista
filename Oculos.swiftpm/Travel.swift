@@ -117,10 +117,12 @@ final class Travel: World {
             guard let self, mine == ticket else { return }
             asking = false
             guard let i else { host.toast("Não consegui baixar essa foto. Tente outra.", 4); host.dirty(); return }
-            skin.diffuse.contents = i; now_ = p; picking = false; barUntil = now + 9; tourAt = now + 40; turnBy = yawOf(head.forward); yaw = 0; show()
+            UserDefaults.standard.set(file.lastPathComponent, forKey: "viagens.ultima"); skin.diffuse.contents = i; now_ = p; picking = false; barUntil = now + 9; tourAt = now + 40; turnBy = yawOf(head.forward); yaw = 0; show()
             host.toast("\(p.title). Foto de \(p.author), \(p.licence).", 7)
         }
     }
+    /// The last place that was visited, for the cinema.
+    static func last() -> UIImage? { UserDefaults.standard.string(forKey: "viagens.ultima").flatMap { try? Data(contentsOf: folder.appendingPathComponent($0)) }.flatMap { Pictures.shrink($0, 4096) } }
     /// The same number for the same words every time the app starts.
     private static func mark(_ s: String) -> Int { var h: UInt64 = 1469598103934665603; for b in s.utf8 { h = (h ^ UInt64(b)) &* 1099511628211 }; return Int(truncatingIfNeeded: h) }
 

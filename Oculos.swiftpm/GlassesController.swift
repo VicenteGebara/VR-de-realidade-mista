@@ -6,7 +6,7 @@ import UIKit
 
 /// The glasses themselves: follows the head and hands, runs the menu and the apps, and hands the picture to the renderer.
 final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDelegate {
-    enum App: String { case lobby, cubes, video, paint, orb, portal, ball, chem, cine, chess, space, body, travel, gallery, lab, code, files }
+    enum App: String { case lobby, cubes, video, paint, orb, portal, ball, chem, cine, chess, space, body, travel, gallery, lab, code, files, drones }
     enum Sheet { case none, assistant, settings, widgets, pad }
     enum Source { case hand, touch }
 
@@ -54,7 +54,9 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
     private var shape = ShapeReader(), still = StillFinger(), fist = false, stuck = false, palmSpent = false, leaving = false
     private let cursor = UIView(frame: CGRect(x: 0, y: 0, width: 26, height: 26))
     private var floor: Float { surfaces.floor ?? -cfg.tall }
-    private var ui: Float { stereo ? 1 : min(1, half.y / 0.72, half.x / 0.72) }
+    private var ui: Float { (stereo ? 1 : min(1, half.y / 0.72, half.x / 0.72)) * [1, 1.13, 1.27][max(0, min(2, cfg.grow ?? 0))] }
+    private var patience: Float { [0.65, 1, 1.8][max(0, min(2, cfg.patience ?? 1))] }
+    private let halo = Halo(); private var easy = false, told: String?, toldAt: TimeInterval = 0
 
     init(stereo: Bool, close: @escaping () -> Void) { self.stereo = stereo; self.close = close; super.init(nibName: nil, bundle: nil) }
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -159,9 +161,12 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         desk.click = { AudioServicesPlaySystemSound(1104) }
         let ring = SCNTorus(ringRadius: 0.011, pipeRadius: 0.0014); ring.firstMaterial = overlay(.white); reticle.geometry = ring; reticle.renderingOrder = 200; root.addChildNode(reticle)
         wait.renderingOrder = 201; root.addChildNode(wait)
-        panels.forEach { root.addChildNode($0.node) }
+        Ink.strong = cfg.strong ?? false; panels.forEach { root.addChildNode($0.node) }; root.addChildNode(halo.node)
+        assistant.finished = { [weak self] in guard let self else { return }; dirty(); if cfg.talk ?? false, sheet == .assistant, !thinking, !assistant.listening, !spoken.isEmpty { listen() } }
         host.owner = self; host.toast = { [weak self] in self?.toast($0, $1) }; host.dirty = { [weak self] in self?.dirty() }; host.hear = { [weak self] in self?.hear($0, $1) }
         host.knock = { [weak self] in self?.sounds.knock($0, at: $1, volume: $2) }; host.say = { [weak self] in self?.assistant.say($0) }
+        host.solid = { [weak self] in self?.solid(from: $0, $1) }; host.open = { [weak self] in self?.open($0) }
+        host.think = { [weak self] who, what, done in self?.think(who, what, done) }
         orbs.changed = { [weak self] in self?.dirty() }
     }
 
@@ -488,12 +493,16 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         for p in panels { p.hot = p === f?.0 ? b?.id : nil }
         if b?.id != over?.1.id || f?.0 !== over?.0 { dwell = 0 }
         over = b.flatMap { b in f.map { ($0.0, b) } }
+        if cfg.tell ?? false {
+            let id = over.map { "\(ObjectIdentifier($0.0))\($0.1.id)" }; if id != told { told = id; toldAt = now + 0.35 }
+            if toldAt > 0, now > toldAt { toldAt = 0; if let o = over, let t = o.0.names[o.1.id], !t.isEmpty, !assistant.listening, !thinking { assistant.say(t) } }
+        }
         if calm == nil { calm = d }
         if let c = calm, !settled, angle(c, d) > 0.05 { settled = true; dwell = 0 }
         if stereo, cfg.dwell, settled, source == nil, let o = over {
             dwell += dt
             // Waiting takes longer when a hand is there to choose with.
-            let k = dwell / (tracker.hands.isEmpty ? 1.3 : 2.2)
+            let k = dwell / (tracker.hands.isEmpty ? 1.3 : 2.2) / patience
             if k >= 1 { act(o.1) } else if k > 0.2 { arc(k) }
         }
         lookInWorld(dt, d, f == nil && usable)
@@ -518,7 +527,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         let id = w.hover(head.origin, open && source == nil && (stereo || !tracker.hands.isEmpty) ? d : nil)
         if id != lookAt { lookAt = id; if over == nil { dwell = 0 } }
         guard stereo, cfg.dwell, over == nil, source == nil, id != nil, tracker.hands.isEmpty else { return }
-        dwell += dt; let k = dwell / 1.6
+        dwell += dt; let k = dwell / 1.6 / patience
         if k >= 1 { dwell = -1; if w.press(head.origin, Grip(line: d)) { w.drop() } } else if k > 0.2 { arc(k) }
     }
 
@@ -528,7 +537,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
     private func pointAndWait(_ dt: Float, _ d: V3, _ b: Panel.Button?, _ page: (WebWindow, SIMD2<Float>, Float)?) {
         guard cfg.dwell, touches.isEmpty, source == nil, shape.now == .point, !desk.near, b != nil || page != nil else { still.reset(); return }
         if b == nil, let page { desk.hover(page.0, page.1) }
-        if still.rest(d, dt, need: b?.id.hasPrefix("k") == true ? 0.6 : 0.9) { if let b { act(b); still.spend(d) } else if let page { desk.tap(page.0, page.1) } }
+        if still.rest(d, dt, need: (b?.id.hasPrefix("k") == true ? 0.6 : 0.9) * patience) { if let b { act(b); still.spend(d) } else if let page { desk.tap(page.0, page.1) } }
         if still.part > 0.15 { arc(still.part) }
     }
 
@@ -595,6 +604,24 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         let g = Shapes.tube(pts, 0.0018, sides: 5); g?.firstMaterial = overlay(Ink.lilac); wait.geometry = g
     }
 
+    /// Claude's answer for one of the larger apps.
+    private func think(_ who: String, _ what: String, _ done: @escaping (Bool, String) -> Void) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do { done(true, try await assistant.ask(what, image: nil, as: who)) } catch { if case .said(let w)? = error as? Assistant.Trouble { done(false, w) } else { done(false, "Algo deu errado.") } }
+        }
+    }
+
+    // A real keyboard, for the apps where one writes.
+    override var canBecomeFirstResponder: Bool { true }
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        var used = false
+        for p in presses { guard let k = p.key, let w = world, !menu, sheet == .none, !k.modifierFlags.contains(.command) else { continue }
+            let s: Typing.Stroke? = switch k.keyCode { case .keyboardDeleteOrBackspace: .back; case .keyboardReturnOrEnter, .keypadEnter: .enter; case .keyboardLeftArrow: .left; case .keyboardRightArrow: .right; case .keyboardUpArrow: .up; case .keyboardDownArrow: .down; case .keyboardTab: .text("  "); default: k.characters.isEmpty || k.characters.hasPrefix("UIKeyInput") ? nil : .text(k.characters) }
+            if let s, w.typed(s) { used = true; dirty() } }
+        if !used { super.pressesBegan(presses, with: event) }
+    }
+
     // MARK: apps
 
     private func open(_ a: App) {
@@ -624,6 +651,10 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         case .space: return Space(host)
         case .travel: return Travel(host)
         case .gallery: return Gallery(host)
+        case .lab: return Lab(host)
+        case .code: return Studio(host)
+        case .files: return Drawer(host)
+        case .drones: return Drones(host)
         default: return nil
         }
     }
@@ -632,7 +663,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         if worlds[a] == nil, let w = make(a) { worlds[a] = w; scene.rootNode.addChildNode(w.node); w.boards.forEach { scene.rootNode.addChildNode($0.0.node) } }
         guard let w = worlds[a] else { return }
         w.stereo = stereo; w.head = head; w.floor = floor; w.now = now; w.node.isHidden = false; w.enter(); replan()
-        soft(w.shadows); if let l = w.light { ambient.intensity = l }
+        soft(w.shadows); if let l = w.light { ambient.intensity = l }; becomeFirstResponder()
     }
 
     /// The app that was open is put away. Its models go with it, because they take much memory.
@@ -718,7 +749,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
     private var barShown: Bool { app == .cine && (choosing || now < barUntil || Settings.videoURL == nil && desk.onScreen == nil) }
 
     private func enterCinema() {
-        cinema.enter(head, seat); film.open(on: cinema.pose(seat), seat); desk.stage = cinema.pose(seat); sun.isHidden = true; barUntil = now + 8
+        cinema.enter(head, seat); dress(); film.open(on: cinema.pose(seat), seat); desk.stage = cinema.pose(seat); sun.isHidden = true; barUntil = now + 8
         choose()
     }
 
@@ -752,6 +783,18 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
     }
 
     /// Sits down again in front of the screen, or in another seat.
+    private func dress() { cinema.dress(Cinema.Place(rawValue: cfg.around ?? 0) ?? .hall, zoom: cfg.screenK ?? 1, reach: cfg.screenFar ?? 1) }
+    private func dress(_ p: Cinema.Place) {
+        if p == .trip, Travel.last() == nil { toast("Vá antes a algum lugar no app Viagens. O último lugar aparece aqui em volta da tela.", 5); return }
+        cfg.around = p.rawValue; cfg.save(); dress(); hold()
+    }
+    /// The same place in the room, after the screen was changed.
+    private func hold() { let p = cinema.pose(seat); film.move(to: p, seat); desk.stage = p; dirty() }
+    private func sizeScreen(_ k: Float) { cfg.screenK = max(0.4, min(cinema.place == .hall ? 1 : 2.6, (cfg.screenK ?? 1) * k)); cfg.save(); dress(); hold(); toast("Tela de \(Lab.short(Double(Cinema.width * cinema.zoom))) m de largura.", 2) }
+    private func moveScreen(_ k: Float) {
+        if cinema.place == .hall { cfg.seat = max(0, min(Cinema.Seat.allCases.count - 1, seat.rawValue + (k > 1 ? 1 : -1))); cfg.save(); sit(); return }
+        cfg.screenFar = max(0.35, min(2.5, (cfg.screenFar ?? 1) * k)); cfg.save(); dress(); hold(); toast("Tela a \(Lab.short(Double(seat.metres * cinema.reach))) m.", 2)
+    }
     private func sit() { cinema.place(head); cinema.build(seat); let p = cinema.pose(seat); film.move(to: p, seat); desk.stage = p }
 
     private func runCinema(_ dt: Float) {
@@ -907,10 +950,26 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         if see, p == nil { answer = "Preciso da câmera ligada para ver."; dirty(); return }
         thinking = true; answer = "Pensando…"; dirty()
         Task { @MainActor in
-            do { answer = try await assistant.ask(q, image: p); spoken = answer; assistant.say(answer) } catch { answer = why(error) }
+            do {
+                let f = DateFormatter(); f.locale = Locale(identifier: "pt-BR"); f.dateFormat = "EEEE, d 'de' MMMM 'de' yyyy, HH:mm"
+                let place = GlassesController.list.first { $0.0 == app }?.1 ?? "Lobby", got = try await assistant.ask(q, image: p, now: "Agora: \(f.string(from: Date())). App aberto: \(place).")
+                thinking = false; take(got)
+            } catch { answer = why(error); spoken = "" }
             thinking = false; dirty()
         }
     }
+
+    /// Says the answer, and does what it asks for when that is something harmless.
+    private func take(_ t: String) {
+        var did: String?, clean = t
+        if let r = t.range(of: "\\[\\[[^\\]]{2,80}\\]\\]", options: .regularExpression) {
+            let c = String(t[r].dropFirst(2).dropLast(2)); clean = t.replacingOccurrences(of: "\\[\\[[^\\]]*\\]\\]", with: "", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
+            // Shortcuts and erasing are never done on Claude's word alone.
+            if BodyModel.plain(c).range(of: "atalho|apag|esquec|limp|fech", options: .regularExpression) == nil { did = order(c) }
+        }
+        answer = clean.isEmpty ? did ?? "Pronto." : clean; spoken = answer; assistant.say(answer); if did != nil { toast(answer, 5) }
+    }
+    private func pinAnswer() { guard !spoken.isEmpty else { return }; widgets.add(.note, head); if let w = widgets.list.last { widgets.write(spoken, w) }; sheet = .none; toast("Resposta presa na sala. Pinça e arraste para levar.", 4) }
 
     private func why(_ e: Error) -> String { if case Assistant.Trouble.said(let t) = e { return t }; return "A IA não respondeu. Tente de novo." }
 
@@ -945,7 +1004,10 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         assistant.listen(live: { [weak self] in self?.answer = $0; self?.dirty() }, done: { [weak self] t in
             guard let self else { return }
             if t.isEmpty { answer = "Não ouvi nada."; dirty(); return }
-            if let did = order(t) { toast(did); dirty(); rest() } else { ask(t, see: true) }
+            if let did = order(t) { toast(did); dirty(); rest() } else if let a = Known2.answer(t) { answer = a; spoken = a; assistant.say(a); dirty() } else {
+                // A picture goes along only when the question is about what is seen.
+                ask(t, see: BodyModel.plain(t).range(of: "vend|vej|\\bve\\b|olh|camera|\\b(isto|isso|este|esta|esse|essa|aqui)\\b|na minha frente|identific", options: .regularExpression) != nil)
+            }
         }, fail: { [weak self] in self?.answer = $0; self?.dirty() })
     }
 
@@ -992,6 +1054,10 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         if has("xadrez") { sheet = .none; return go(.chess) }
         if has("viagem|viagens|viajar"), app != .travel { sheet = .none; return go(.travel) }
         if has("galeria|minhas fotos") { sheet = .none; return go(.gallery) }
+        if has("invasao|drone") { sheet = .none; return go(.drones) }
+        if has("arquivos|gerenciador") { sheet = .none; return go(.files) }
+        if has("programacao|programar|editor de codigo") { sheet = .none; return go(.code) }
+        if has("laboratorio|engenharia") { sheet = .none; return go(.lab) }
         if has("anatomia|corpo humano|esqueleto") { sheet = .none; return go(.body) }
         if has("planetario|sistema solar|planetas|estrelas|galaxia|gravidade") { if app != .space { open(.space) }; sheet = .none; return world?.heard(t) ?? ok }
         if let s = Stream.all.first(where: { !$0.keys.isEmpty && has($0.keys) }) {
@@ -1034,12 +1100,14 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         if has("pint|cor|muda|troc|desenh"), let c = names.first(where: { t.contains($0.0) }) { painting.ink = c.1; if app != .paint { open(.paint) }; sheet = .none; return ok }
         if has("(apag|limp)\\w* .*(desenho|pintura|tudo)") { painting.clear(); sheet = .none; return ok }
         if has("desfaz") { painting.undo(); sheet = .none; return ok }
+        if app == .cine, has("espaco|estrelas") { sheet = .none; dress(.space); return ok }; if app == .cine, has("lago|natureza|montanha") { sheet = .none; dress(.lake); return ok }; if app == .cine, has("sala de cinema") { sheet = .none; dress(.hall); return ok }
+        if app == .cine, has("tela") { if has("maior|aument") { sizeScreen(1.3); sheet = .none; return ok }; if has("menor|diminu") { sizeScreen(1 / 1.3); sheet = .none; return ok }; if has("perto|aproxim") { moveScreen(1 / 1.3); sheet = .none; return ok }; if has("longe|afast") { moveScreen(1.3); sheet = .none; return ok } }
         if app == .cine, has("luz") { cfg.lamps = !(off || has("apag")); cfg.save(); sheet = .none; return ok }
         if has("\\b3d\\b|tres d"), app == .cine || has("cinema|filme") { if app != .cine { open(.cine) }; sheet = .none; setDeep(!off); if !off { myFilm() }; return ok }
         if has("cinema") { return go(.cine) }
         if has("porta") { return go(.portal) }; if has("pint|desenh") { return go(.paint) }; if has("video|filme") { return go(.video) }; if has("orb|jog") { return go(.orb) }
         if has("lobby|sala|inicio|volt") { return go(.lobby) }
-        if has("ajuste|configura") { sheet = .settings; menu = false; return ok }
+        if has("central|controle") { sheet = .pad; menu = false; return ok }; if has("acessibilidade") { easy = true; sheet = .settings; menu = false; return ok }; if has("ajuste|configura") { sheet = .settings; menu = false; return ok }
         if has("menu|apps|aplicativo") { sheet = .none; if !menu { toggleMenu() }; return ok }
         return nil
     }
@@ -1121,9 +1189,9 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
 
     private func layout(_ dt: Float) {
         let hy = yawOf(head.forward), turn = wrap(hy - yaw)
-        if abs(turn) > (stereo ? 1.1 : 0.7) { follow = true } else if abs(turn) < 0.06 { follow = false }
+        if abs(turn) > (stereo ? 1.1 : 0.7), !(cfg.steady ?? false) { follow = true } else if abs(turn) < 0.06 { follow = false }
         if follow, app != .orb { yaw += turn * (1 - exp(-dt * 6)) }
-        let gap = simd_distance(anchor, head.origin); if gap > (stereo ? 0.5 : 0.35) { away = true } else if gap < 0.05 { away = false }
+        let gap = simd_distance(anchor, head.origin); if gap > (stereo ? 0.5 : 0.35), !(cfg.steady ?? false) { away = true } else if gap < 0.05 { away = false }
         if away, app != .orb { anchor = mix3(anchor, head.origin, 1 - exp(-dt * 6)) }
         let free = !menu && sheet == .none
         appsP.shown = menu; dock.shown = menu; closeP.shown = menu; gearP.shown = menu; exitP.shown = menu
@@ -1143,7 +1211,12 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         }
 
         hang(appsP, 0, 0.19, 1.8); hang(dock, 0, -0.235, 1.7); hang(closeP, 0.11, -0.37, 1.65); hang(gearP, 0, -0.37, 1.65); hang(exitP, -0.11, -0.37, 1.65)
-        hang(assistP, 0, 0.03, 1.7); hang(setP, 0, 0.03, 1.7); hang(widP, 0, 0.03, 1.7); hang(padP, 0, 0.03, 1.7); hang(pickP, 0, 0.03, 1.8); hang(startP, 0, 0.02, 1.8); hang(ballP, 0, 0.02, 1.8); hang(catP, 0, 0.02, 1.8); hang(hud, 0, 0.46, 1.9)
+        hang(assistP, 0, -0.07, 1.7); hang(setP, 0, 0.03, 1.7); hang(widP, 0, 0.03, 1.7); hang(padP, 0, 0.03, 1.7); hang(pickP, 0, 0.03, 1.8); hang(startP, 0, 0.02, 1.8); hang(ballP, 0, 0.02, 1.8); hang(catP, 0, 0.02, 1.8); hang(hud, 0, 0.46, 1.9)
+        halo.node.isHidden = !assistP.shown
+        if assistP.shown {
+            let at = around(anchor, yaw: yaw, pitch: 0.27 * ui, 1.65); halo.node.simdPosition = at; halo.node.simdOrientation = facing(from: at, to: anchor); halo.node.simdScale = V3(repeating: ui * 1.25)
+            halo.step(dt, assistant.listening ? .listen : thinking ? .think : assistant.speaking ? .speak : .rest, level: assistant.level)
+        }
         if stereo {
             for p in [paintP, cubeP, thingP, portP, chemP] { hang(p, 0.47, 0.05, 1.65) }
             hang(infoP, -0.47, 0.05, 1.65); hang(filmP, 0, -0.5, 1.6); hang(cineP, 0, -0.42, 1.6); hang(downP, 0, -0.72, 1.6); lock(noteP, 0, 0.36, 1.6, 1)
@@ -1152,7 +1225,7 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         } else { // with the iPad in the hands, tools stay at the edges of the screen
             let d: Float = 1.5, k = ui
             lock(paintP, -half.x * d + 0.46 * k, 0, d, k); for p in [cubeP, thingP, portP, chemP] { lock(p, -half.x * d + 0.3 * k, 0, d, k) }
-            lock(infoP, half.x * d - 0.32 * k, 0.09 * k, d, k); lock(filmP, 0, -half.y * d + 0.17 * k, d, k); lock(cineP, 0, -half.y * d + 0.24 * k, d, k * 0.95); lock(downP, half.x * d - 0.15 * k, -half.y * d + 0.15 * k, d, k); lock(noteP, 0, half.y * d - 0.24 * k, d, k * 0.9)
+            lock(infoP, half.x * d - 0.32 * k, 0.09 * k, d, k); lock(filmP, 0, -half.y * d + 0.17 * k, d, k); lock(cineP, 0, -half.y * d + 0.26 * k, d, k * 0.95); lock(downP, half.x * d - 0.15 * k, -half.y * d + 0.15 * k, d, k); lock(noteP, 0, half.y * d - 0.24 * k, d, k * 0.9)
             // Near enough to push with a finger, and just as large as if it hung with the others.
             let r: Float = 0.45, z = min(0.28, half.x * r * 1.86 / Desk.keysWidth); lock(desk.keysP, 0, -half.y * r + 0.03 + z * Desk.keysWidth * Float(Desk.keysSize.height / Desk.keysSize.width) / 2, r, z)
         }
@@ -1179,7 +1252,11 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         (.chess, "Xadrez 3D", "crown.fill", 0x5b4632, "Contra a máquina ou a dois, com análise"),
         (.body, "Corpo humano", "figure.stand", 0x8a3a3a, "Ossos, músculos, órgãos e nervos para desmontar"),
         (.space, "Planetário", "moon.stars.fill", 0x27336f, "Planetas, estrelas, gravidade e galáxia"),
-        (.travel, "Viagens", "airplane", 0x1c6f8f, "Cidades, paisagens e museus em 360°"), (.gallery, "Galeria", "photo.on.rectangle.angled", 0x8a5a1e, "Suas fotos e vídeos, também em 3D")]
+        (.travel, "Viagens", "airplane", 0x1c6f8f, "Cidades, paisagens e museus em 360°"), (.gallery, "Galeria", "photo.on.rectangle.angled", 0x8a5a1e, "Suas fotos e vídeos, também em 3D"),
+        (.lab, "Laboratório", "flask.fill", 0x2f7d5b, "Gráficos, máquinas, física e medidas"),
+        (.code, "Programação", "chevron.left.forwardslash.chevron.right", 0x3a4a8a, "Editor, console e o resultado em 3D"),
+        (.files, "Arquivos", "folder.fill", 0x2c6bb0, "Fotos, PDFs, sons e modelos 3D"),
+        (.drones, "Invasão", "scope", 0x8a2f4a, "Máquinas invadem a sua sala")]
 
     private lazy var appsP = Panel(CGSize(width: 1390, height: 950), width: 1.6, back: UIColor(red: 0.26, green: 0.235, blue: 0.28, alpha: 0.72), radius: 70) { [unowned self] p in
         var info = "Escolha um app"
@@ -1227,14 +1304,15 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
     private lazy var downP = roundButton("open", "gearshape.fill", 0.17, lilac: true) { [unowned self] in toggleMenu() }
     private lazy var palmP = roundButton("palm", "gearshape.fill", 0.06, lilac: true, order: 130) {}
 
-    private lazy var assistP = Panel(CGSize(width: 900, height: 640), width: 1.35) { [unowned self] p in
-        p.say("Assistente", 48, 62, 40, bold: true); p.pill("x", "", CGRect(x: 806, y: 28, width: 68, height: 68), icon: "xmark", px: 30) { self.sheet = .none }
-        p.pill("hear", "Ouvir", CGRect(x: 640, y: 28, width: 150, height: 68), px: 30) { if !self.spoken.isEmpty { self.assistant.say(self.spoken) } }
-        p.text(answer, CGRect(x: 48, y: 120, width: 804, height: 300), 34)
-        p.pill("see", "O que estou vendo?", CGRect(x: 40, y: 436, width: 402, height: 82), icon: "eye.fill") { self.ask("Descreva o que aparece na minha frente e aponte o que for útil saber.", see: true) }
-        p.pill("read", "Ler texto", CGRect(x: 458, y: 436, width: 402, height: 82), icon: "text.viewfinder") { self.readText() }
-        p.pill("mic", assistant.listening ? "Parar" : "Falar", CGRect(x: 40, y: 534, width: 402, height: 82), on: true, icon: "mic.fill") { self.listen() }
-        p.pill("tr", "Traduzir", CGRect(x: 458, y: 534, width: 402, height: 82), icon: "globe") { self.ask("Leia o texto que aparece na imagem e traduza para o português. Se já estiver em português, leia.", see: true) }
+    private lazy var assistP = Panel(CGSize(width: 900, height: 640), width: 1.3) { [unowned self] p in
+        p.say(assistant.listening ? "Ouvindo…" : thinking ? "Pensando…" : "Assistente", 48, 62, 40, bold: true); p.pill("x", "", CGRect(x: 806, y: 28, width: 68, height: 68), icon: "xmark", px: 30) { self.assistant.hush(); self.sheet = .none }
+        p.pill("pin", "Prender", CGRect(x: 446, y: 28, width: 170, height: 68), icon: "pin.fill", px: 26) { self.pinAnswer() }; p.pill("hear", "Ouvir", CGRect(x: 626, y: 28, width: 170, height: 68), icon: "speaker.wave.2.fill", px: 26) { if !self.spoken.isEmpty { self.assistant.say(self.spoken) } }
+        p.text(answer, CGRect(x: 48, y: 120, width: 804, height: 300), 33)
+        p.pill("mic", assistant.listening ? "Parar" : "Falar", CGRect(x: 40, y: 436, width: 402, height: 82), on: true, icon: "mic.fill") { self.listen() }
+        p.pill("talk", "Conversa seguida", CGRect(x: 458, y: 436, width: 402, height: 82), on: cfg.talk ?? false, icon: "bubble.left.and.bubble.right.fill", px: 29) { self.cfg.talk = !(self.cfg.talk ?? false); self.cfg.save() }
+        p.pill("see", "O que vejo?", CGRect(x: 40, y: 534, width: 268, height: 82), icon: "eye.fill", px: 27) { self.ask("Descreva o que aparece na minha frente e aponte o que for útil saber.", see: true) }
+        p.pill("read", "Ler texto", CGRect(x: 316, y: 534, width: 268, height: 82), icon: "text.viewfinder", px: 27) { self.readText() }
+        p.pill("tr", "Traduzir", CGRect(x: 592, y: 534, width: 268, height: 82), icon: "globe", px: 27) { self.ask("Leia o texto que aparece na imagem e traduza para o português. Se já estiver em português, leia.", see: true) }
     }
 
     private lazy var widP = Panel(CGSize(width: 900, height: 838), width: 1.3) { [unowned self] p in
@@ -1252,8 +1330,19 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
     }
 
     private lazy var setP = Panel(CGSize(width: 900, height: 868), width: 1.3) { [unowned self] p in
-        p.say(!cfg.hands ? "Mãos desligadas" : HandTracker.canMeasure ? "Mãos: distância pelo LiDAR" : "Mãos: distância estimada", 230, 60, 27, .left, Ink.soft, max: 550)
+        p.say(!cfg.hands ? "Mãos desligadas" : HandTracker.canMeasure ? "Mãos: LiDAR" : "Mãos: estimativa", 230, 60, 25, .left, Ink.soft, max: 290)
         p.say("Ajustes", 48, 58, 40, bold: true); p.pill("x", "", CGRect(x: 806, y: 24, width: 68, height: 68), icon: "xmark", px: 30) { self.sheet = .none }
+        p.pill("easy", "Acessibilidade", CGRect(x: 530, y: 24, width: 266, height: 68), on: easy, icon: "accessibility", px: 26) { self.easy.toggle() }
+        if easy {
+            @MainActor func pick(_ i: Int, _ name: String, _ options: [String], _ now: Int, _ set: @escaping @MainActor (Int) -> Void) { let y = 126 + CGFloat(i) * 106; p.say(name, 48, y + 39, 31, max: 370); let w = 430 / CGFloat(options.count); for (k, o) in options.enumerated() { p.pill("e\(i)\(k)", o, CGRect(x: 430 + CGFloat(k) * w, y: y, width: w - 8, height: 78), on: now == k, px: 27) { set(k); self.cfg.save() } } }
+            pick(0, "Tamanho dos painéis", ["Normal", "Grande", "Maior"], cfg.grow ?? 0) { self.cfg.grow = $0 }
+            pick(1, "Contraste", ["Normal", "Alto"], cfg.strong ?? false ? 1 : 0) { self.cfg.strong = $0 == 1; Ink.strong = $0 == 1 }
+            pick(2, "Falar o que aponto", ["Não", "Sim"], cfg.tell ?? false ? 1 : 0) { self.cfg.tell = $0 == 1 }
+            pick(3, "Escolher parado", ["Não", "Sim"], cfg.dwell ? 1 : 0) { self.cfg.dwell = $0 == 1 }
+            pick(4, "Tempo para escolher", ["Curto", "Médio", "Longo"], cfg.patience ?? 1) { self.cfg.patience = $0 }
+            pick(5, "Painéis seguem a cabeça", ["Sim", "Não"], cfg.steady ?? false ? 1 : 0) { self.cfg.steady = $0 == 1 }
+            p.text("Com só o olhar: ligue “Escolher parado”. No iPadOS 18, Ajustes, Acessibilidade, Rastreamento Ocular também funciona aqui, sem o visor.", CGRect(x: 48, y: 770, width: 810, height: 80), 24, Ink.soft); return
+        }
         @MainActor func row(_ i: Int, _ name: String, _ value: String, _ key: WritableKeyPath<Settings, Float>, _ step: Float, _ r: ClosedRange<Float>) {
             let y = 106 + CGFloat(i) * 84
             @MainActor func change(_ s: Float) { self.cfg[keyPath: key] = max(r.lowerBound, min(r.upperBound, self.cfg[keyPath: key] + s * step)); self.cfg.save() }
@@ -1383,8 +1472,16 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         }
     }
 
-    private lazy var padP = Panel(CGSize(width: 1100, height: 900), width: 1.45) { [unowned self] p in
-        p.say("iPad", 48, 62, 40, bold: true); p.pill("x", "", CGRect(x: 1004, y: 26, width: 68, height: 68), icon: "xmark", px: 30) { self.sheet = .none }
+    private lazy var padP = Panel(CGSize(width: 1100, height: 1000), width: 1.4) { [unowned self] p in
+        let f = DateFormatter(); f.dateFormat = "HH:mm"; UIDevice.current.isBatteryMonitoringEnabled = true; let charge = UIDevice.current.batteryLevel
+        p.say("Central de controle", 48, 62, 38, bold: true); p.say(f.string(from: Date()) + (charge < 0 ? "" : "   ·   \(Int((charge * 100).rounded()))%"), 860, 62, 29, .centre, Ink.soft)
+        let open = self.desk.windows.count
+        for (i, q) in [("Sala real", "eye.fill", self.cfg.room), ("Mãos", "hand.raised.fill", self.cfg.hands), ("Widgets", "square.grid.2x2.fill", !self.widgets.list.isEmpty), (open == 0 ? "Janelas" : "Fechar \(open)", "macwindow", open > 0), ("Acesso", "accessibility", false)].enumerated() {
+            p.pill("q\(i)", q.0, CGRect(x: 48 + CGFloat(i) * 202, y: 856, width: 194, height: 76), on: q.2, icon: q.1, px: 25) {
+                switch i { case 0: self.cfg.room.toggle(); self.cfg.save(); case 1: self.cfg.hands.toggle(); self.cfg.save(); if !self.cfg.hands { self.tracker.clear() }; case 2: self.sheet = .widgets; case 3: if open > 0 { self.desk.closeAll() } else { self.open(.browser) }; default: self.easy = true; self.sheet = .settings }
+            }
+        }
+ p.pill("x", "", CGRect(x: 1004, y: 26, width: 68, height: 68), icon: "xmark", px: 30) { self.sheet = .none }
         @MainActor func bar(_ id: String, _ y: CGFloat, _ low: String, _ high: String, _ part: Float, _ set: @escaping @MainActor (Float) -> Void) {
             let n = 20, x0: CGFloat = 130, w: CGFloat = 840
             var aim: Float?
@@ -1408,10 +1505,10 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
             let r = CGRect(x: 48 + CGFloat(i % 3) * 338, y: 684 + CGFloat(i / 3) * 86, width: 328, height: 76)
             if i < mine.count { let s = mine[i]; p.pill("s\(i)", s, r, icon: "bolt.fill", px: 27) { self.runShortcut(s) } } else { p.pill("new", "Adicionar", r, icon: "mic.fill", px: 27) { self.addShortcut() } }
         }
-        p.say("Abrir um app ou um atalho sai do Óculos. Ao voltar, está tudo no lugar.", 550, 874, 25, .centre, Ink.soft, max: 1000)
+        p.say("Abrir um app ou um atalho sai do Óculos. Ao voltar, está tudo no lugar.", 550, 966, 25, .centre, Ink.soft, max: 1000)
     }
 
-    private lazy var cineP = Panel(CGSize(width: 1100, height: 330), width: 1.2, radius: 60) { [unowned self] p in
+    private lazy var cineP = Panel(CGSize(width: 1100, height: 430), width: 1.2, radius: 60) { [unowned self] p in
         let page = desk.onScreen != nil, has = Settings.videoURL != nil && !page
         func clock(_ s: Double) -> String { let n = Int(max(0, s)); return n >= 3600 ? String(format: "%d:%02d:%02d", n / 3600, n / 60 % 60, n % 60) : String(format: "%d:%02d", n / 60, n % 60) }
         if has {
@@ -1438,6 +1535,9 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         p.pill("pick", "Meus vídeos", CGRect(x: 30, y: 216, width: 270, height: 88), on: !has && !page, icon: "film", px: 28) { self.pickFilm() }
         p.pill("tube", "Streamings", CGRect(x: 310, y: 216, width: 270, height: 88), icon: "popcorn.fill", px: 28) { self.choose() }
         p.pill("seat", seat.name, CGRect(x: 590, y: 216, width: 250, height: 88), icon: "chair.fill", px: 28) { self.cfg.seat = (self.seat.rawValue + 1) % Cinema.Seat.allCases.count; self.cfg.save(); self.sit() }
+        p.pill("around", cinema.place.name, CGRect(x: 30, y: 318, width: 390, height: 88), icon: "mountain.2.fill", px: 28) { let n = Cinema.Place.allCases.count; var i = (self.cinema.place.rawValue + 1) % n; if i == Cinema.Place.trip.rawValue, Travel.last() == nil { i = 0 }; self.dress(Cinema.Place(rawValue: i) ?? .hall) }
+        p.pill("s-", "", CGRect(x: 430, y: 318, width: 120, height: 88), icon: "minus.magnifyingglass", px: 34) { self.sizeScreen(1 / 1.15) }; p.pill("s+", "", CGRect(x: 560, y: 318, width: 120, height: 88), icon: "plus.magnifyingglass", px: 34) { self.sizeScreen(1.15) }
+        p.pill("near", "Perto", CGRect(x: 690, y: 318, width: 185, height: 88), px: 28) { self.moveScreen(1 / 1.15) }; p.pill("far", "Longe", CGRect(x: 885, y: 318, width: 185, height: 88), px: 28) { self.moveScreen(1.15) }
         p.pill("lamp", "Luzes", CGRect(x: 850, y: 216, width: 220, height: 88), on: cfg.lamps ?? false, icon: "lightbulb.fill", px: 28) { self.cfg.lamps = !(self.cfg.lamps ?? false); self.cfg.save() }
     }
 

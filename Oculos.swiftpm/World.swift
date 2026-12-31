@@ -1,5 +1,6 @@
 import SceneKit
 import UIKit
+import simd
 
 /// What an app may ask of the glasses.
 @MainActor
@@ -9,6 +10,11 @@ final class Host {
     var hear: (String, @escaping (String) -> Void) -> Void = { _, _ in }
     var knock: (Int, V3, Float) -> Void = { _, _, _ in }
     var say: (String) -> Void = { _ in }
+    /// How far away the first real thing along a line is.
+    var solid: (V3, V3) -> Float? = { _, _ in nil }
+    var open: (App) -> Void = { _ in }
+    /// Asks Claude: who it should be, the question, and what to do with the answer. The flag tells whether it worked.
+    var think: (String, String, @escaping (Bool, String) -> Void) -> Void = { _, _, _ in }
     weak var owner: UIViewController?
 }
 
@@ -51,6 +57,8 @@ class World {
     /// What is being pointed at, so that waiting on it can choose it.
     func hover(_ from: V3, _ d: V3?) -> String? { nil }
     func heard(_ t: String) -> String? { nil }
+    /// A key of a real keyboard. True when the app wanted it.
+    func typed(_ s: Typing.Stroke) -> Bool { false }
 
     // MARK: a model on a stand that can be turned, moved and made larger
 
@@ -155,4 +163,46 @@ func words(_ t: String, _ tall: Float, _ c: UIColor = .white, bold: Bool = false
     let i = UIGraphicsImageRenderer(size: size).image { _ in (t as NSString).draw(at: CGPoint(x: 8, y: 4), withAttributes: [.font: f, .foregroundColor: c]) }
     let g = SCNPlane(width: CGFloat(tall) * size.width / size.height, height: CGFloat(tall)), m = SCNMaterial(); m.lightingModel = .constant; m.diffuse.contents = i; m.isDoubleSided = true; m.blendMode = .alpha; m.writesToDepthBuffer = false; m.diffuse.mipFilter = .linear; g.firstMaterial = m
     let n = SCNNode(geometry: g); n.castsShadow = false; n.renderingOrder = 40; return n
+}
+
+extension Shapes {
+    /// A flat piece cut out of a plate: two outlines with as many points, the inner one being the hole. Sharp edges unless `soft`.
+    static func plate(_ outer: [SIMD2<Float>], _ inner: [SIMD2<Float>], thick: Float, soft: Bool = false) -> SCNGeometry {
+        var v: [V3] = [], n: [V3] = [], idx: [Int32] = []; let c = outer.count, h = thick / 2
+        for (z, s) in [(h, Float(1)), (-h, Float(-1))] {
+            let b = Int32(v.count); for i in 0..<c { v.append(V3(outer[i].x, outer[i].y, z)); v.append(V3(inner[i].x, inner[i].y, z)); n.append(V3(0, 0, s)); n.append(V3(0, 0, s)) }
+            for i in 0..<c { let a = b + Int32(i * 2), d = b + Int32((i + 1) % c * 2); idx += s > 0 ? [a, d, a + 1, a + 1, d, d + 1] : [a, a + 1, d, a + 1, d + 1, d] }
+        }
+        for (line, s) in [(outer, Float(1)), (inner, Float(-1))] {
+            func out(_ i: Int) -> V3 { let e = line[(i + 1) % c] - line[(i + c) % c], l = max(simd_length(e), 1e-7); return V3(e.y / l * s, -e.x / l * s, 0) }
+            for i in 0..<c {
+                let j = (i + 1) % c, k = Int32(v.count), here = out(i); let a: V3 = soft ? simd_normalize(here + out((i + c - 1) % c)) : here, b: V3 = soft ? simd_normalize(here + out(j)) : here
+                v += [V3(line[i].x, line[i].y, h), V3(line[i].x, line[i].y, -h), V3(line[j].x, line[j].y, h), V3(line[j].x, line[j].y, -h)]; n += [a, a, b, b]
+                idx += s > 0 ? [k, k + 1, k + 2, k + 2, k + 1, k + 3] : [k, k + 2, k + 1, k + 2, k + 3, k + 1]
+            }
+        }
+        return mesh(v, normals: n, idx)
+    }
+    static func round(_ r: Float, _ n: Int) -> [SIMD2<Float>] { (0..<n).map { let a = Float($0) / Float(n) * 2 * .pi; return SIMD2(cos(a), sin(a)) * r } }
+
+    /// Teeth with involute sides. For a ring with its teeth inside, `inside` is true and this is the edge of the hole.
+    static func teeth(_ z: Int, module m: Float, inside: Bool = false) -> [SIMD2<Float>] {
+        let rp = m * Float(z) / 2, base = rp * cos(Float(20) * .pi / 180), top = inside ? rp + 1.2 * m : rp + m, low = inside ? rp - 0.9 * m : rp - 1.2 * m, pitch = 2 * Float.pi / Float(z)
+        func inv(_ a: Float) -> Float { tan(a) - a }
+        func half(_ r: Float) -> Float { let q = min(1, base / max(r, base)); return max(0.004, pitch / 4 + inv(Float(20) * .pi / 180) - inv(acos(q)) - (inside ? -0.0025 : 0.0025)) }
+        var out: [SIMD2<Float>] = []; let steps = 6
+        for i in 0..<z {
+            let a = Float(i) * pitch
+            for s in 0...steps { let r = low + (top - low) * Float(s) / Float(steps), t = a - half(r); out.append(SIMD2(cos(t), sin(t)) * r) }
+            for s in 0...steps { let r = top - (top - low) * Float(s) / Float(steps), t = a + half(r); out.append(SIMD2(cos(t), sin(t)) * r) }
+        }
+        return out
+    }
+}
+
+/// Where a line meets something that was built, and which.
+@MainActor
+func touches(_ n: SCNNode, _ from: V3, _ d: V3, far: Float = 12) -> SCNHitTestResult? {
+    let a = n.simdConvertPosition(from, from: nil), b = n.simdConvertPosition(from + d * far, from: nil)
+    return n.hitTestWithSegment(from: SCNVector3(a), to: SCNVector3(b), options: [SCNHitTestOption.searchMode.rawValue: SCNHitTestSearchMode.closest.rawValue, SCNHitTestOption.ignoreHiddenNodes.rawValue: true]).first
 }

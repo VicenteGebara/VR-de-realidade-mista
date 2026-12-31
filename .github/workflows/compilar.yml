@@ -4,13 +4,11 @@ on:
     branches: [claude/teste-de-compilacao]
 permissions:
   contents: read
-concurrency:
-  group: compilar
-  cancel-in-progress: true
 jobs:
   ipad:
     runs-on: macos-15
     timeout-minutes: 25
+    concurrency: { group: ipad, cancel-in-progress: true }
     steps:
       - uses: actions/checkout@v4
       - name: Compilar para iPad
@@ -23,6 +21,7 @@ jobs:
   telas:
     runs-on: macos-26
     timeout-minutes: 30
+    concurrency: { group: telas, cancel-in-progress: false }
     steps:
       - uses: actions/checkout@v4
       - name: Compilar para o simulador
@@ -38,9 +37,9 @@ jobs:
           DEV=$(xcrun simctl list devices available | grep -E "iPad (Pro|Air)" | head -1 | grep -oE "[0-9A-F-]{36}"); xcrun simctl boot $DEV; xcrun simctl bootstatus $DEV -b > /dev/null
           xcrun simctl install $DEV "$APP"; mkdir -p telas
           for t in $(cat Oculos.swiftpm/../telas.txt); do
-            c=${t%%:*}; v=${t##*:}; [ "$v" = "$c" ] && v=NO
-            xcrun simctl launch --terminate-running-process $DEV "$ID" -cena $c -visor $v -prova 1 > /dev/null || echo "nao abriu $t"
-            sleep 14; xcrun simctl io $DEV screenshot telas/$c-$v.png > /dev/null 2>&1
+            IFS=: read c v m <<< "$t"; v=${v:-NO}
+            xcrun simctl launch --terminate-running-process $DEV "$ID" -cena $c -visor $v -prova 1 -modo ${m:-0} > /dev/null || echo "nao abriu $t"
+            sleep 9; xcrun simctl io $DEV screenshot telas/$c-$v$m.png > /dev/null 2>&1
             xcrun simctl spawn $DEV launchctl list | grep -q "$ID" && echo "$t aberto" || echo "$t FECHOU"
           done
           find ~/Library/Logs/DiagnosticReports -name "Oculos*" -exec head -c 6000 {} \; || true

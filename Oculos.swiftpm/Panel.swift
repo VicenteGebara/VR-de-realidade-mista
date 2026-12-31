@@ -2,13 +2,15 @@ import SceneKit
 import UIKit
 
 enum Ink {
-    static let panel = UIColor(red: 0.11, green: 0.10, blue: 0.13, alpha: 0.97)
-    static let text = UIColor(red: 0.93, green: 0.91, blue: 0.95, alpha: 1)
-    static let soft = UIColor(red: 0.74, green: 0.71, blue: 0.79, alpha: 1)
+    /// High contrast, for those who need it.
+    nonisolated(unsafe) static var strong = false
+    static var panel: UIColor { strong ? UIColor(white: 0, alpha: 1) : UIColor(red: 0.11, green: 0.10, blue: 0.13, alpha: 0.97) }
+    static var text: UIColor { strong ? .white : UIColor(red: 0.93, green: 0.91, blue: 0.95, alpha: 1) }
+    static var soft: UIColor { strong ? UIColor(red: 1, green: 0.93, blue: 0.55, alpha: 1) : UIColor(red: 0.74, green: 0.71, blue: 0.79, alpha: 1) }
     static let lilac = UIColor(red: 0.77, green: 0.65, blue: 1, alpha: 1)
     static let dark = UIColor(red: 0.17, green: 0.12, blue: 0.27, alpha: 1)
-    static let button = UIColor(red: 0.17, green: 0.16, blue: 0.20, alpha: 1)
-    static let hot = UIColor(red: 0.29, green: 0.27, blue: 0.34, alpha: 1)
+    static var button: UIColor { strong ? UIColor(white: 0.16, alpha: 1) : UIColor(red: 0.17, green: 0.16, blue: 0.20, alpha: 1) }
+    static var hot: UIColor { strong ? UIColor(red: 0, green: 0.36, blue: 0.75, alpha: 1) : UIColor(red: 0.29, green: 0.27, blue: 0.34, alpha: 1) }
     static func hex(_ v: Int, _ a: CGFloat = 1) -> UIColor {
         UIColor(red: CGFloat(v >> 16 & 255) / 255, green: CGFloat(v >> 8 & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: a)
     }
@@ -21,17 +23,19 @@ final class Panel {
 
     let node = SCNNode(), size: CGSize
     private(set) var buttons: [Button] = []
+    /// What each button says, to be read aloud.
+    private(set) var names: [String: String] = [:]
     var hot: String? { didSet { if hot != oldValue { stale = true } } }
     var stale = true
     /// Put away by its own app.
     var away = false
     private(set) var picture: UIImage?
-    private let width: Float, back: UIColor?, radius: CGFloat, paint: @MainActor (Panel) -> Void
+    private let width: Float, back: UIColor?, look: UIColor, radius: CGFloat, paint: @MainActor (Panel) -> Void
     private let material = SCNMaterial()
 
     /// `width` is in metres; `size` is in drawing units.
     init(_ size: CGSize, width: Float, back: UIColor? = Ink.panel, radius: CGFloat = 56, order: Int = 100, _ paint: @escaping @MainActor (Panel) -> Void) {
-        self.size = size; self.width = width; self.back = back; self.radius = radius; self.paint = paint
+        self.size = size; self.width = width; self.back = back; look = Ink.panel; self.radius = radius; self.paint = paint
         let g = SCNPlane(width: CGFloat(width), height: CGFloat(width) * size.height / size.width)
         material.lightingModel = .constant; material.isDoubleSided = true
         material.readsFromDepthBuffer = false; material.writesToDepthBuffer = false
@@ -47,10 +51,10 @@ final class Panel {
     @discardableResult
     func refresh() -> Bool {
         guard shown, stale else { return false }
-        stale = false; buttons = []
+        stale = false; buttons = []; names = [:]
         let f = UIGraphicsImageRendererFormat(); f.scale = 1.25; f.opaque = false
         picture = UIGraphicsImageRenderer(size: size, format: f).image { _ in
-            if let back { back.setFill(); UIBezierPath(roundedRect: CGRect(origin: .zero, size: size).insetBy(dx: 2, dy: 2), cornerRadius: min(radius, size.height / 2)).fill() }
+            if let back { (back == look ? Ink.panel : back).setFill(); UIBezierPath(roundedRect: CGRect(origin: .zero, size: size).insetBy(dx: 2, dy: 2), cornerRadius: min(radius, size.height / 2)).fill() }
             paint(self)
         }
         material.diffuse.contents = picture
@@ -67,6 +71,8 @@ final class Panel {
         guard abs(p.x) <= width / 2, abs(p.y) <= h / 2 else { return nil }
         return (CGPoint(x: CGFloat(p.x / width + 0.5) * size.width, y: CGFloat(0.5 - p.y / h) * size.height), t)
     }
+
+    private static let signs = ["xmark": "Fechar", "chevron.left": "Anterior", "chevron.right": "Próximo", "chevron.up": "Para cima", "chevron.down": "Para baixo", "trash.fill": "Apagar", "plus": "Mais", "minus": "Menos", "keyboard": "Teclado", "shift.fill": "Maiúscula", "delete.left.fill": "Apagar letra", "play.fill": "Tocar", "pause.fill": "Pausar", "arrow.uturn.backward": "Desfazer", "arrow.uturn.forward": "Refazer", "gobackward.10": "Voltar dez segundos", "goforward.10": "Avançar dez segundos", "minus.magnifyingglass": "Diminuir", "plus.magnifyingglass": "Aumentar", "ellipsis": "Mais opções"]
 
     // MARK: drawing helpers, only valid while painting
 
@@ -100,6 +106,7 @@ final class Panel {
     }
 
     func pill(_ id: String, _ label: String, _ r: CGRect, on: Bool = false, icon name: String? = nil, px: CGFloat = 32, _ act: @escaping @MainActor () -> Void) {
+        names[id] = label.isEmpty ? Panel.signs[name ?? ""] ?? "" : label + (on ? ", ligado" : "")
         let h = area(id, r, act), c = on ? Ink.dark : Ink.text
         fill(r, on ? (h ? Ink.hex(0xd9c6ff) : Ink.lilac) : h ? Ink.hot : Ink.button, r.height / 2)
         let f = UIFont.systemFont(ofSize: px, weight: .medium), iw = name == nil ? 0 : px * 1.35, gap = name != nil && !label.isEmpty ? px * 0.4 : 0

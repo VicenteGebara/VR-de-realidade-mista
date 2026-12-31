@@ -20,6 +20,15 @@ struct Settings: Codable {
     var seat: Int?              // cinema: where one sits, how the film is stored, and the lights
     var reel: Int?
     var lamps: Bool?
+    var around: Int?            // what is around the screen, its size and how far it is
+    var screenK: Float?
+    var screenFar: Float?
+    var grow: Int?              // boards and letters: normal, large, larger
+    var strong: Bool?           // high contrast
+    var tell: Bool?             // says the name of what is pointed at
+    var patience: Int?          // how long to wait before choosing: short, normal, long
+    var steady: Bool?           // boards do not follow the head
+    var talk: Bool?             // the assistant listens again after answering
     var paper: Bool?            // 3D without the viewer, for red and blue paper glasses
     var kept: Int?              // how the film keeps its two pictures, see Deep.Kept
     var keptOf: String?         // and which film that was found out about

@@ -31,6 +31,12 @@ struct Builder {
 /// A dark hall with a giant screen. The eyes of the person are at the origin and the screen is towards -Z.
 @MainActor
 final class Cinema {
+    /// What is around the screen.
+    enum Place: Int, CaseIterable {
+        case hall, space, lake, trip
+        var name: String { ["Sala de cinema", "Espaço", "Lago", "Minha viagem"][rawValue] }
+    }
+
     enum Seat: Int, CaseIterable {
         case near, middle, far
         var name: String { ["Na frente", "No meio", "No fundo"][rawValue] }
@@ -39,6 +45,7 @@ final class Cinema {
 
     static let width: Float = 10, tallest: Float = 5.63, high: Float = 0.9, row: Float = 1.1, drop: Float = 0.22, deep: Float = -1.25
     let node = SCNNode()
+    private let view = SCNNode(), sky = SCNMaterial(); private(set) var place = Place.hall, zoom: Float = 1, reach: Float = 1
     private let hall = SCNNode(), glow = SCNNode(), lamps = SCNNode(), left = SCNNode(), right = SCNNode()
     private let bulb = Shapes.paint(Ink.hex(0xffc98a))
     private var built: Seat?, open: Float = 0
@@ -46,7 +53,9 @@ final class Cinema {
     private(set) var light: Float = 1
 
     init() {
-        node.isHidden = true; [hall, glow, left, right].forEach(node.addChildNode)
+        node.isHidden = true; [hall, glow, left, right, view].forEach(node.addChildNode)
+        sky.lightingModel = .constant; sky.isDoubleSided = true; sky.writesToDepthBuffer = false; sky.diffuse.mipFilter = .linear
+        let g = Shapes.dome(degrees: 360, u: 0...1, v: 0...1, radius: 60); g.firstMaterial = sky; view.geometry = g; view.renderingOrder = -50; view.isHidden = true; view.castsShadow = false
         glow.light = SCNLight(); glow.light?.type = .omni; glow.light?.intensity = 0; glow.light?.attenuationStartDistance = 2; glow.light?.attenuationEndDistance = 22
     }
 
@@ -63,7 +72,22 @@ final class Cinema {
     func leave() { node.isHidden = true }
 
     /// Where the screen is in the room.
-    func pose(_ s: Seat) -> M4 { node.simdTransform * M4.moved(Cinema.screen(s)) }
+    func pose(_ s: Seat) -> M4 {
+        let p = place == .hall ? Cinema.screen(s) : V3(0, place == .space ? 0 : 1.5 * zoom, -s.metres * reach); var m = node.simdTransform * M4.moved(p)
+        for i in 0..<3 { m[i] *= zoom }; return m
+    }
+
+    /// Another place around the same screen. In the hall the screen can only be made smaller.
+    func dress(_ p: Place, zoom z: Float, reach r: Float) {
+        place = p; zoom = p == .hall ? min(1, z) : z; reach = r; let inside = p == .hall
+        [hall, left, right].forEach { $0.isHidden = !inside }; view.isHidden = inside; glow.isHidden = !inside
+        switch p {
+        case .hall: sky.diffuse.contents = nil
+        case .space: sky.diffuse.contents = Kept.picture("astro_way") ?? Shapes.sky(0x03040a, 0x070a16, 0x020308, stars: 900)
+        case .lake: sky.diffuse.contents = Kept.picture("lago") ?? Shapes.sky(0x24365e, 0xc98a6a, 0x16303a, stars: 0)
+        case .trip: sky.diffuse.contents = Travel.last() ?? Kept.picture("lago")
+        }
+    }
 
     func build(_ s: Seat) {
         guard built != s else { return }
@@ -119,6 +143,7 @@ final class Cinema {
         let bright = max(picture.x, picture.y, picture.z)
         glow.light?.color = bright > 0.01 ? UIColor(red: CGFloat(picture.x / bright), green: CGFloat(picture.y / bright), blue: CGFloat(picture.z / bright), alpha: 1) : UIColor.black
         glow.light?.intensity = CGFloat(min(1, bright) * 900 * open)
+        if place != .hall { let k = CGFloat(0.28 + 0.72 * light); sky.multiply.contents = UIColor(white: k, alpha: 1) }
         bulb.diffuse.contents = UIColor(red: CGFloat(0.12 + 0.88 * light), green: CGFloat(0.09 + 0.69 * light), blue: CGFloat(0.06 + 0.48 * light), alpha: 1)
     }
 }

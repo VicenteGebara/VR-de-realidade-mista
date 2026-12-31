@@ -312,7 +312,7 @@ final class Desk {
         pc?.step(now, seen: shown && onScreen == nil && (full == nil || full?.computer != nil))
         if let w = onScreen, let stage {
             // The bar takes a little of the height.
-            let k = Cinema.tallest / WebWindow.height; w.size = k; w.node.simdTransform = stage * M4.moved(V3(0, -0.3, 0.02)); w.node.simdScale = V3(repeating: k)
+            let k = Cinema.tallest / WebWindow.height * simd_length(V3(stage.columns.0.x, stage.columns.0.y, stage.columns.0.z)); w.size = k; w.node.simdTransform = stage * M4.moved(V3(0, -0.3, 0.02)); w.node.simdScale = V3(repeating: k)
         } else { full?.fill(head, half, low: keys ? low : 0) }
         for w in windows {
             w.node.isHidden = onScreen != nil ? !w.theatre : full != nil && !w.full; w.named()

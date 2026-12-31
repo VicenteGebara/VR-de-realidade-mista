@@ -1,1 +1,1 @@
-chess body space travel gallery chess:YES
+chess body space travel gallery lab lab:NO:1 lab:NO:2 lab:NO:3 lab:NO:5 code files cine lobby chess:YES lab:YES:1
