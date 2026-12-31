@@ -18,7 +18,7 @@ final class Drawer: World {
     private let show = SCNNode()
     private static let hold = 8
 
-    override var boards: [(Panel, Edge)] { [(listP, stereo ? .centre : .left), (viewP, .right)] }
+    override var boards: [(Panel, Edge)] { [(listP, stereo || viewP.away ? .centre : .left), (viewP, .right)] }
     override func enter() { home = (stereo ? -0.6 : -0.12, -0.05, 1.3); turner.addChildNode(show); viewP.away = true; pitches = -1.4...1.4; read(); putStand() }
     override func leave() { close() }
     override func pause() { player?.pause(); playing = false }
