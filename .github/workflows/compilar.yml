@@ -40,9 +40,7 @@ jobs:
             IFS=: read c v m <<< "$t"; v=${v:-NO}
             xcrun simctl launch --terminate-running-process $DEV "$ID" -cena $c -visor $v -prova 1 -modo ${m:-0} > /dev/null || echo "nao abriu $t"
             sleep 9; xcrun simctl io $DEV screenshot telas/$c-$v$m.png > /dev/null 2>&1
+            sips -Z 1100 -s format jpeg -s formatOptions 62 telas/$c-$v$m.png --out /tmp/f.jpg > /dev/null; echo "FOTO $c-$v$m"; base64 -b 4000 -i /tmp/f.jpg; echo "FIM"
             xcrun simctl spawn $DEV launchctl list | grep -q "$ID" && echo "$t aberto" || echo "$t FECHOU"
           done
           find ~/Library/Logs/DiagnosticReports -name "Oculos*" -exec head -c 6000 {} \; || true
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: telas, path: telas, retention-days: 3 }

@@ -12,7 +12,7 @@ final class Host {
     var say: (String) -> Void = { _ in }
     /// How far away the first real thing along a line is.
     var solid: (V3, V3) -> Float? = { _, _ in nil }
-    var open: (App) -> Void = { _ in }
+    var open: (GlassesController.App) -> Void = { _ in }
     /// Asks Claude: who it should be, the question, and what to do with the answer. The flag tells whether it worked.
     var think: (String, String, @escaping (Bool, String) -> Void) -> Void = { _, _, _ in }
     weak var owner: UIViewController?

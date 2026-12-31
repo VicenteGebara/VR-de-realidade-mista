@@ -9,7 +9,9 @@ import simd
 
 /// The files kept by the app: see, bring in, send out, name and delete. 3D models stand in the room.
 @MainActor
-final class Drawer: World, UIDocumentPickerDelegate {
+final class Drawer: World {
+    private final class Choice: NSObject, UIDocumentPickerDelegate { var got: @MainActor ([URL]) -> Void = { _ in }; func documentPicker(_ c: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { got(urls) } }
+    private let choice = Choice()
     struct Item { let url: URL, folder: Bool, size: Int, date: Date }
     static var root: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].standardizedFileURL }
     private var place = Drawer.root, items: [Item] = [], page = 0, chosen: URL?, sure = false, seen: URL?, words_ = "", wordPage = 0, book: PDFDocument?, leaf = 0, player: AVPlayer?, playing = false, busy = false, ticket = 0
@@ -81,8 +83,8 @@ final class Drawer: World, UIDocumentPickerDelegate {
 
     // MARK: bringing in and sending out
 
-    private func bring() { let p = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true); p.allowsMultipleSelection = true; p.delegate = self; host.owner?.present(p, animated: true) }
-    func documentPicker(_ c: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    private func bring() { let p = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true); p.allowsMultipleSelection = true; choice.got = { [weak self] in self?.take($0) }; p.delegate = choice; host.owner?.present(p, animated: true) }
+    private func take(_ urls: [URL]) {
         var n = 0; for u in urls { if (try? FileManager.default.copyItem(at: u, to: free(u.lastPathComponent))) != nil { n += 1 } }; read(); host.toast(n == urls.count ? "\(n) arquivos trazidos." : "\(n) de \(urls.count) arquivos trazidos.", 3)
     }
     private func free(_ name: String) -> URL { var t = place.appendingPathComponent(name), i = 2; let b = (name as NSString).deletingPathExtension, e = (name as NSString).pathExtension; while FileManager.default.fileExists(atPath: t.path) { t = place.appendingPathComponent("\(b) \(i)" + (e.isEmpty ? "" : "." + e)); i += 1 }; return t }
