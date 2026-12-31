@@ -622,6 +622,8 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         case .chess: return ChessTable(host)
         case .body: return BodyRoom(host)
         case .space: return Space(host)
+        case .travel: return Travel(host)
+        case .gallery: return Gallery(host)
         default: return nil
         }
     }
@@ -988,6 +990,8 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         let off = has("^(por favor |claude )*(deslig|fech|para |pare)"), ok = "Pronto: \(said)"
         func go(_ a: App) -> String { open(a); return ok }
         if has("xadrez") { sheet = .none; return go(.chess) }
+        if has("viagem|viagens|viajar"), app != .travel { sheet = .none; return go(.travel) }
+        if has("galeria|minhas fotos") { sheet = .none; return go(.gallery) }
         if has("anatomia|corpo humano|esqueleto") { sheet = .none; return go(.body) }
         if has("planetario|sistema solar|planetas|estrelas|galaxia|gravidade") { if app != .space { open(.space) }; sheet = .none; return world?.heard(t) ?? ok }
         if let s = Stream.all.first(where: { !$0.keys.isEmpty && has($0.keys) }) {
@@ -1174,7 +1178,8 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         (.ball, "Futebol", "soccerball", 0x2c7a45, "Partida ou treino, chutando com os pés"), (.chem, "Química", "atom", 0x6a3fb0, "Junte átomos e forme moléculas"),
         (.chess, "Xadrez 3D", "crown.fill", 0x5b4632, "Contra a máquina ou a dois, com análise"),
         (.body, "Corpo humano", "figure.stand", 0x8a3a3a, "Ossos, músculos, órgãos e nervos para desmontar"),
-        (.space, "Planetário", "moon.stars.fill", 0x27336f, "Planetas, estrelas, gravidade e galáxia")]
+        (.space, "Planetário", "moon.stars.fill", 0x27336f, "Planetas, estrelas, gravidade e galáxia"),
+        (.travel, "Viagens", "airplane", 0x1c6f8f, "Cidades, paisagens e museus em 360°"), (.gallery, "Galeria", "photo.on.rectangle.angled", 0x8a5a1e, "Suas fotos e vídeos, também em 3D")]
 
     private lazy var appsP = Panel(CGSize(width: 1390, height: 950), width: 1.6, back: UIColor(red: 0.26, green: 0.235, blue: 0.28, alpha: 0.72), radius: 70) { [unowned self] p in
         var info = "Escolha um app"
