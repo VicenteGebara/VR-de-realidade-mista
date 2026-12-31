@@ -9,13 +9,14 @@ concurrency:
   cancel-in-progress: true
 jobs:
   ipad:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Compilar para iPad
         working-directory: Oculos.swiftpm
         run: |
+          ls -d /Applications/Xcode_26*.app; sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"; swift --version | head -1
           xcodebuild -scheme Oculos -destination 'generic/platform=iOS' -derivedDataPath /tmp/dd CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build > /tmp/log.txt 2>&1 || falhou=1
           grep -E "error:|\*\* BUILD" /tmp/log.txt | sort -u | head -80
           [ -z "$falhou" ] || exit 1

@@ -1,1 +1,1 @@
-chess body chess:YES
+chess body space chess:YES

@@ -98,7 +98,7 @@ enum Kept {
         }
         return nil
     }
-    static func picture(_ name: String) -> UIImage? { data(name, "jpg").flatMap { UIImage(data: $0) } }
+    static func picture(_ name: String) -> UIImage? { (data(name, "jpg") ?? data(name, "png")).flatMap { UIImage(data: $0) } }
 }
 
 extension Shapes {
@@ -146,4 +146,13 @@ func meets(_ from: V3, _ d: V3, _ centre: V3, _ r: Float) -> Float? {
     let o = from - centre, b = simd_dot(o, d), c = simd_dot(o, o) - r * r, k = b * b - c
     guard k >= 0 else { return nil }
     let t = -b - k.squareRoot(); return t > 0 ? t : nil
+}
+
+/// A few words that float in the room and always face the person.
+@MainActor
+func words(_ t: String, _ tall: Float, _ c: UIColor = .white, bold: Bool = false) -> SCNNode {
+    let f = UIFont.systemFont(ofSize: 48, weight: bold ? .semibold : .medium), s = (t as NSString).size(withAttributes: [.font: f]), size = CGSize(width: s.width + 16, height: s.height + 8)
+    let i = UIGraphicsImageRenderer(size: size).image { _ in (t as NSString).draw(at: CGPoint(x: 8, y: 4), withAttributes: [.font: f, .foregroundColor: c]) }
+    let g = SCNPlane(width: CGFloat(tall) * size.width / size.height, height: CGFloat(tall)), m = SCNMaterial(); m.lightingModel = .constant; m.diffuse.contents = i; m.isDoubleSided = true; m.blendMode = .alpha; m.writesToDepthBuffer = false; m.diffuse.mipFilter = .linear; g.firstMaterial = m
+    let n = SCNNode(geometry: g); n.castsShadow = false; n.renderingOrder = 40; return n
 }
