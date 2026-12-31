@@ -1,4 +1,5 @@
 import Foundation
+import simd
 import UIKit
 import WebKit
 
