@@ -1,1 +1,1 @@
-drones:NO:20 drones lobby:NO:9 lab:NO:3 space:NO:2 space:NO:1 chess video orb cine cine:NO:1 gallery code files
+drones:NO:1 drones:NO:20 drones:YES:1

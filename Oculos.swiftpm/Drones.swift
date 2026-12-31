@@ -11,7 +11,7 @@ final class Drones: World {
     private struct Chip { let node: SCNNode; var v: V3, turn: V3, left: Float }
     private struct Ring { let node: SCNNode; var left: Float }
     private enum State { case ready, play, pause, over }
-    private var state = State.ready, all: [Drone] = [], shots: [Shot] = [], chips: [Chip] = [], rings: [Ring] = [], wave = 0, score = 0, best = 0, lives = 5, spawn = 0, wait: Float = 0, cool: Float = 0, held = false, aim = V3(0, 0, -1), streak = 0, flash: Float = 0, clock: Float = 0
+    private var state = State.ready, all: [Drone] = [], shots: [Shot] = [], chips: [Chip] = [], rings: [Ring] = [], wave = 0, score = 0, best = 0, lives = 5, spawn = 0, wait: Float = 0, cool: Float = 0, held = false, aim = V3(0, 0, -1), streak = 0, side = 0, flash: Float = 0, clock: Float = 0
     private let glow = SCNNode(), veil = SCNNode(), shield = SCNNode()
 
     override var boards: [(Panel, Edge)] { [(startP, .centre), (barP, .low)] }
@@ -42,9 +42,21 @@ final class Drones: World {
     private func bear() {
         let k = wave > 2 && spawn % 7 == 0 ? 2 : wave > 1 && spawn % 3 == 0 ? 1 : 0, (m, e) = Drones.model(k), d = Drone(k, e); d.body.addChildNode(m); d.node.addChildNode(d.body)
         // Within a bit more than half a turn ahead, and never behind a real wall.
-        let a = yawOf(head.forward) + .random(in: -0.95...0.95), up = Float.random(in: -0.12...0.42); let way = simd_normalize(V3(-sin(a), up, -cos(a))); var far = Float.random(in: 2...3.4); if let w = host.solid(head.origin, way) { far = min(far, max(1.1, w - 0.35)) }
+        // The first ones come where the person is looking; later waves come from farther to the sides.
+        let reach: Float = min(0.95, sight * 0.8 + Float(wave - 1) * 0.15), up = Float.random(in: -0.12...min(0.42, 0.2 + Float(wave) * 0.04)); let a = yawOf(head.forward) + .random(in: -reach...reach); let way = simd_normalize(V3(-sin(a), up, -cos(a))); var far = Float.random(in: 2...3.4); if let w = host.solid(head.origin, way) { far = min(far, max(1.1, w - 0.35)) }
         d.home = head.origin + way * far; d.home.y = max(floor + 0.5, d.home.y); d.at = d.home; d.node.simdPosition = d.home; d.node.simdScale = V3(repeating: 0.001); node.addChildNode(d.node); all.append(d)
         let r = SCNNode(geometry: SCNTorus(ringRadius: 0.24, pipeRadius: 0.007)); r.geometry?.firstMaterial = Shapes.paint(Ink.hex(0xb79cff), alpha: 0.95, add: true); r.castsShadow = false; r.simdPosition = d.home; r.simdOrientation = facing(from: d.home, to: head.origin) * simd_quatf(angle: .pi / 2, axis: V3(1, 0, 0)); node.addChildNode(r); rings.append(Ring(node: r, left: 1.1)); host.knock(420, d.home, 0.5)
+    }
+
+    /// Half of what the person sees, sideways, in radians.
+    private var sight: Float { stereo ? 0.6 : wide > 0 ? atan(wide) : 0.4 }
+    /// A machine out of sight does not shoot.
+    private func seen(_ d: Drone) -> Bool { let v = head.inverse.point(d.at); return v.z < 0 && abs(atan2(v.x, -v.z)) < sight }
+    /// An arrow shows the way to the machines when none can be seen.
+    private func lead() {
+        var s = 0
+        if state == .play, let d = all.first, !all.contains(where: { seen($0) }) { let v = head.inverse.point(d.at); s = v.x < 0 ? -1 : 1 }
+        if s != side { side = s; barP.stale = true; host.dirty() }
     }
 
     private func shoot(_ from: V3, _ way: V3, mine: Bool) {
@@ -79,10 +91,11 @@ final class Drones: World {
         for i in rings.indices.reversed() { rings[i].left -= dt; let k = rings[i].left / 1.1; rings[i].node.simdScale = V3(repeating: max(0.01, sin(max(0, min(1, k)) * .pi) * 1.15)); if k < 0 { rings[i].node.removeFromParentNode(); rings.remove(at: i) } }
         guard state == .play else { return }; clock += dt; cool -= dt; wait -= dt; if held { fire(head.origin) }
         if spawn > 0, wait <= 0, all.count < 3 + wave / 2 { spawn -= 1; wait = max(0.5, 1.7 - Float(wave) * 0.1); bear() }; if spawn == 0, all.isEmpty { score += wave * 50; next() }
+        lead()
         for d in all {
             d.t += dt; d.born = min(1, d.born + dt * 2.2); d.hurt = max(0, d.hurt - dt * 6); let q = d.t * [0.7, 1.5, 0.35][d.kind]; let to = d.home - head.origin, side = simd_normalize(simd_cross(to, V3(0, 1, 0)))
             d.at = d.home + side * (sin(q) * 0.5) + V3(0, sin(q * 1.7) * 0.16, 0) - simd_normalize(to) * min(0.7, d.t * 0.03); d.node.simdPosition = d.at; d.node.simdScale = V3(repeating: d.born); let face = facing(from: d.at, to: head.origin); d.node.simdOrientation = simd_slerp(d.node.simdOrientation, face, 1 - exp(-dt * 6)); d.body.simdOrientation = simd_quatf(angle: -cos(q) * 0.3, axis: V3(0, 0, 1)); d.body.simdPosition = V3(0, 0, -0.06 * d.hurt)
-            d.fire -= dt; d.eye.diffuse.contents = d.hurt > 0.2 ? UIColor.white : Ink.hex(d.fire < 0.6 ? 0xffe08a : 0xff4a2a); if d.fire < 0 { d.fire = .random(in: 2.4...5) / (1 + Float(wave) * 0.07); shoot(d.at, simd_normalize(head.origin + V3(0, -0.04, 0) - d.at), mine: false); host.knock(260, d.at, 0.4) }
+            d.fire -= dt; d.eye.diffuse.contents = d.hurt > 0.2 ? UIColor.white : Ink.hex(d.fire < 0.6 ? 0xffe08a : 0xff4a2a); if d.fire < 0, !seen(d) { d.fire = 0.7 } else if d.fire < 0 { d.fire = .random(in: 2.4...5) / (1 + Float(wave) * 0.07); shoot(d.at, simd_normalize(head.origin + V3(0, -0.04, 0) - d.at), mine: false); host.knock(260, d.at, 0.4) }
         }
         for i in shots.indices.reversed() {
             shots[i].left -= dt; let a = shots[i].at, b = a + shots[i].v * dt; shots[i].at = b; shots[i].node.simdPosition = b; var gone = shots[i].left < 0
@@ -104,6 +117,6 @@ final class Drones: World {
         if self.state == .pause { p.pill("go", "Continuar", CGRect(x: 50, y: 388, width: 360, height: 84), on: true) { self.state = .play; self.boardsNow() } }; p.pill("start", self.state == .ready ? "Começar" : "Jogar de novo", CGRect(x: 450, y: 388, width: 360, height: 84), on: self.state != .pause, icon: "play.fill") { self.start() }
     }
     private lazy var barP = Panel(CGSize(width: 760, height: 96), width: 0.72, radius: 48) { [unowned self] p in
-        p.say("Onda \(self.wave)", 44, 48, 32, bold: true); p.say("\(self.score)", 330, 48, 42, .centre, bold: true, Ink.hex(0x5fe3f2)); for i in 0..<5 { p.icon("heart.fill", 460 + CGFloat(i) * 42, 48, 30, i < self.lives ? Ink.hex(0xff5a5a) : Ink.button) }; p.pill("pause", "", CGRect(x: 676, y: 14, width: 68, height: 68), icon: "pause.fill", px: 28) { self.pause() }
+        if self.side == 0 { p.say("Onda \(self.wave)", 44, 48, 32, bold: true) } else { p.icon(self.side < 0 ? "arrow.left" : "arrow.right", 64, 48, 40, Ink.hex(0xffd36b)); p.say("Vire", 100, 48, 32, bold: true) }; p.say("\(self.score)", 330, 48, 42, .centre, bold: true, Ink.hex(0x5fe3f2)); for i in 0..<5 { p.icon("heart.fill", 460 + CGFloat(i) * 42, 48, 30, i < self.lives ? Ink.hex(0xff5a5a) : Ink.button) }; p.pill("pause", "", CGRect(x: 676, y: 14, width: 68, height: 68), icon: "pause.fill", px: 28) { self.pause() }
     }
 }
