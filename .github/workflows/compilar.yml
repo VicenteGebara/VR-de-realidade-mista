@@ -42,9 +42,9 @@ jobs:
           xcrun simctl install $DEV "$APP"; mkdir -p telas
           for t in $(cat telas.txt); do
             IFS=: read c v m <<< "$t"; v=${v:-NO}
-            xcrun simctl launch --terminate-running-process $DEV "$ID" -cena $c -visor $v -prova 1 -modo ${m:-0} > /dev/null || echo "nao abriu $t"
+            echo "INICIO $t $(python3 -c 'import time;print(time.time())')"; rm -f /tmp/saida.txt; xcrun simctl launch --stdout=/tmp/saida.txt --terminate-running-process $DEV "$ID" -cena $c -visor $v -prova 1 -modo ${m:-0} > /dev/null || echo "nao abriu $t"
             sleep $([ "${m:-0}" -ge 20 ] && echo 24 || echo 9); xcrun simctl io $DEV screenshot telas/$c-$v$m.png > /dev/null 2>&1
-            sips -Z 1100 -s format jpeg -s formatOptions 62 telas/$c-$v$m.png --out /tmp/f.jpg > /dev/null; echo "FOTO $c-$v$m-${{ matrix.parte }}"; base64 -b 4000 -i /tmp/f.jpg; echo "FIM"
+            sips -Z 1100 -s format jpeg -s formatOptions 62 telas/$c-$v$m.png --out /tmp/f.jpg > /dev/null; echo "FOTO $c-$v$m-${{ matrix.parte }}"; base64 -b 4000 -i /tmp/f.jpg; echo "FIM"; grep TEMPO /tmp/saida.txt || true
             xcrun simctl spawn $DEV launchctl list | grep -q "$ID" && echo "$t aberto" || echo "$t FECHOU"
           done
           find ~/Library/Logs/DiagnosticReports -name "Oculos*" -exec head -c 6000 {} \; || true

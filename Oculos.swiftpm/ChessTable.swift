@@ -51,43 +51,9 @@ enum Staunton {
     }
 }
 
-/// Pictures of wood and marble, made here, so that nothing has to be downloaded.
+/// Pictures of wood and marble. We drew them ourselves, once, so that the board opens at once.
 enum Stuff {
-    private static func wave(_ x: Float, _ y: Float) -> Float { // smooth noise, 0 to 1
-        func h(_ i: Int, _ j: Int) -> Float { var n = UInt32(truncatingIfNeeded: i &* 374761393 &+ j &* 668265263); n = (n ^ (n >> 13)) &* 1274126177; return Float((n ^ (n >> 16)) & 0xffff) / 65535 }
-        let i = Int(x.rounded(.down)), j = Int(y.rounded(.down)), a = x - Float(i), b = y - Float(j), u = a * a * (3 - 2 * a), v = b * b * (3 - 2 * b)
-        let p = h(i, j) + (h(i + 1, j) - h(i, j)) * u, q = h(i, j + 1) + (h(i + 1, j + 1) - h(i, j + 1)) * u
-        return p + (q - p) * v
-    }
-    static func cloud(_ x: Float, _ y: Float) -> Float {
-        var s: Float = 0, k: Float = 0.5, f: Float = 1
-        for _ in 0..<5 { s += wave(x * f + 31 * k, y * f + 17 * k) * k; k *= 0.5; f *= 2.03 }
-        return s
-    }
-
-    static func picture(_ w: Int, _ h: Int, _ at: (Float, Float) -> V3) -> UIImage {
-        var b = [UInt8](repeating: 255, count: w * h * 4)
-        for y in 0..<h { for x in 0..<w {
-            let c = at(Float(x) / Float(w), Float(y) / Float(h)), i = (y * w + x) * 4
-            b[i] = UInt8(max(0, min(255, c.x * 255))); b[i + 1] = UInt8(max(0, min(255, c.y * 255))); b[i + 2] = UInt8(max(0, min(255, c.z * 255)))
-        } }
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB), let give = CGDataProvider(data: Data(b) as CFData),
-              let i = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue), provider: give, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return UIImage() }
-        return UIImage(cgImage: i)
-    }
-
-    static func wood(_ light: V3, _ dark: V3, seed: Float = 0, _ size: Int = 256) -> UIImage {
-        picture(size, size) { x, y in
-            let bend: Float = cloud(x * 2 + seed, y * 0.7 + seed) * 5, ring: Float = abs(sin((x * 7 + bend) * .pi)), fine: Float = cloud(x * 70 + seed, y * 3)
-            let k: Float = min(1, ring * 0.5 + fine * 0.55); return dark + (light - dark) * k
-        }
-    }
-    static func marble(_ base: V3, _ vein: V3, seed: Float = 0, _ size: Int = 256) -> UIImage {
-        picture(size, size) { x, y in
-            let c: Float = cloud(x * 4 + seed, y * 4 + seed), s: Float = abs(sin((x * 2 + y * 3 + c * 5) * .pi)), k: Float = pow(1 - s, 5) * 0.8 + c * 0.2
-            return base + (vein - base) * min(1, k)
-        }
-    }
+    static func read(_ name: String) -> UIImage { Kept.picture("xadrez_" + name) ?? UIImage() }
 }
 
 /// Chess on a board in the room.
@@ -129,14 +95,14 @@ final class ChessTable: World {
         func skin(_ i: UIImage, metal: CGFloat = 0, rough: CGFloat, clear: CGFloat) -> SCNMaterial { let m = Shapes.real(.white, metal: metal, rough: rough, clear: clear); m.diffuse.contents = i; m.diffuse.wrapS = .repeat; m.diffuse.wrapT = .repeat; return m }
         switch look {
         case 1:
-            let a = Stuff.marble(V3(0.80, 0.79, 0.77), V3(0.42, 0.42, 0.46)), b = Stuff.marble(V3(0.10, 0.13, 0.12), V3(0.55, 0.62, 0.58), seed: 4)
+            let a = Stuff.read("m1a"), b = Stuff.read("m1b")
             return Look(name: "Mármore", squares: (a, b), frame: b, pieces: (Shapes.real(Ink.hex(0xd6d1c6), rough: 0.22, clear: 0.8), Shapes.real(Ink.hex(0x16201c), rough: 0.18, clear: 0.8)))
         case 2:
-            let a = Stuff.marble(V3(0.55, 0.57, 0.62), V3(0.7, 0.72, 0.76)), b = Stuff.marble(V3(0.05, 0.055, 0.07), V3(0.12, 0.13, 0.16), seed: 2)
+            let a = Stuff.read("m2a"), b = Stuff.read("m2b")
             return Look(name: "Metal", squares: (a, b), frame: b, pieces: (Shapes.real(Ink.hex(0xb9bcc6), metal: 1, rough: 0.24), Shapes.real(Ink.hex(0xc98b3a), metal: 1, rough: 0.2)))
         default:
-            let a = Stuff.wood(V3(0.90, 0.74, 0.52), V3(0.72, 0.52, 0.32)), b = Stuff.wood(V3(0.42, 0.24, 0.14), V3(0.20, 0.10, 0.06), seed: 3)
-            return Look(name: "Madeira", squares: (a, b), frame: Stuff.wood(V3(0.36, 0.19, 0.11), V3(0.16, 0.08, 0.05), seed: 7), pieces: (skin(Stuff.wood(V3(0.93, 0.79, 0.57), V3(0.80, 0.61, 0.39), seed: 9), rough: 0.35, clear: 0.7), skin(Stuff.wood(V3(0.30, 0.15, 0.09), V3(0.11, 0.05, 0.035), seed: 5), rough: 0.3, clear: 0.7)))
+            let a = Stuff.read("w0a"), b = Stuff.read("w0b")
+            return Look(name: "Madeira", squares: (a, b), frame: Stuff.read("w0f"), pieces: (skin(Stuff.read("w0pa"), rough: 0.35, clear: 0.7), skin(Stuff.read("w0pb"), rough: 0.3, clear: 0.7)))
         }
     }
     private var sides: (SCNMaterial, SCNMaterial)?

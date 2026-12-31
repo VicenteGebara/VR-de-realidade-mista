@@ -27,6 +27,12 @@ struct Grip {
     var roll: Float?            // how the hand is turned
 }
 
+/// Used only in our own tests: how long things take.
+enum Tempo {
+    static let on = CommandLine.arguments.contains("-prova")
+    static func note(_ s: @autoclosure () -> String) { if on { print("TEMPO " + s()); fflush(stdout) } }
+}
+
 /// Where an app's board hangs: at an edge of the picture, or in front.
 enum Edge { case left, right, low, centre }
 

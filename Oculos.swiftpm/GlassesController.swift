@@ -178,7 +178,9 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
 
     func draw(in v: MTKView) {
         guard let renderer, v.drawableSize.width > 16 else { return }
-        now = CACurrentMediaTime(); let dt = Float(min(0.05, max(0.001, now - lastTime))); lastTime = now
+        now = CACurrentMediaTime()
+        if Tempo.on, now - lastTime > 0.15 { Tempo.note(lastTime == 0 ? "primeiro quadro \(Date().timeIntervalSince1970)" : "parada \(Int((now - lastTime) * 1000))") }
+        let dt = Float(min(0.05, max(0.001, now - lastTime))); lastTime = now
         let side = v.window?.windowScene?.interfaceOrientation ?? .landscapeRight
         let size = v.drawableSize, frame = session.currentFrame
         var single = M4.perspective(tanV: 0.45, aspect: Float(size.width / size.height), near: 0.01, far: 100)
@@ -664,10 +666,13 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
     }
 
     private func enterWorld(_ a: App) {
+        let began = CACurrentMediaTime()
         if worlds[a] == nil, let w = make(a) { worlds[a] = w; scene.rootNode.addChildNode(w.node); w.boards.forEach { scene.rootNode.addChildNode($0.0.node) } }
+        let made = CACurrentMediaTime()
         guard let w = worlds[a] else { return }
         w.stereo = stereo; w.head = head; w.wide = half.x == 0.65 ? 0 : half.x; w.floor = floor; w.now = now; w.node.isHidden = false; w.enter(); replan()
         soft(w.shadows); if let l = w.light { ambient.intensity = l }; becomeFirstResponder()
+        Tempo.note("\(a.rawValue) criar \(Int((made - began) * 1000)) entrar \(Int((CACurrentMediaTime() - made) * 1000))")
     }
 
     /// The app that was open is put away. Its models go with it, because they take much memory.
