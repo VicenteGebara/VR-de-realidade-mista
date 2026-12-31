@@ -158,7 +158,8 @@ final class WebWindow: NSObject, WKNavigationDelegate, WKUIDelegate {
     // MARK: the hand in the page
 
     private func run(_ js: String, in f: WKFrameInfo? = nil, _ done: @escaping @MainActor (Any?) -> Void = { _ in }) {
-        web.evaluateJavaScript(js, in: f, in: WebWindow.world) { r in done(try? r.get()) }
+        // The Swift version of this lives in a library that only iPadOS 26 has; this one is in every version.
+        web.__evaluateJavaScript(js, inFrame: f, in: WebWindow.world) { r, _ in done(r) }
     }
 
     func met(_ f: WKFrameInfo) { frames.append(f); if frames.count > 40 { frames.removeFirst(20) } }
