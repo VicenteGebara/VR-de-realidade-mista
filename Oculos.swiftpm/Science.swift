@@ -177,6 +177,9 @@ struct Epicycle {
 
 /// Keeps a program from running for ever: every loop asks first whether it may go on.
 enum Guarded {
+    private static let openers = Set<Character>("(,=:[!&|?{};+-*%<>~^")
+    /// After these a slash begins a pattern, not a division.
+    private static func opens(_ x: Character) -> Bool { openers.contains(x) }
     static func code(_ s: String) -> String {
         let c = Array(s); var out: [Character] = [], i = 0, prev: Character = "\n", regexOK = true
         func word(at k: Int, _ w: String) -> Bool {
@@ -201,15 +204,31 @@ enum Guarded {
                 var j = i + (isWhile ? 5 : 3); while j < c.count, c[j].isWhitespace { j += 1 }
                 if j < c.count, c[j] == "(" {
                     var k = j + 1, deep = 1, cuts: [Int] = [], pat = true
-                    while k < c.count { if let e = past(k, pat) { k = e; pat = false; continue }; let x = c[k]; if "([{".contains(x) { deep += 1 } else if ")]}".contains(x) { deep -= 1; if deep == 0 { break } } else if x == ";", deep == 1 { cuts.append(k) }; if !x.isWhitespace { pat = "(,=:[!&|?{};+-*%<>~^".contains(x) }; k += 1 }
+                    while k < c.count {
+                        if let e = past(k, pat) { k = e; pat = false; continue }
+                        let x: Character = c[k]
+                        if x == "(" || x == "[" || x == "{" { deep += 1 }
+                        else if x == ")" || x == "]" || x == "}" { deep -= 1; if deep == 0 { break } }
+                        else if x == ";", deep == 1 { cuts.append(k) }
+                        if !x.isWhitespace { pat = opens(x) }
+                        k += 1
+                    }
                     if k < c.count {
-                        let inside = { (a: Int, b: Int) -> String in code(String(c[a..<b])) }
-                        if isWhile { out += "while(__v()&&(" + inside(j + 1, k) + "))"; i = k + 1; prev = ")"; regexOK = true; continue }
-                        if cuts.count == 2 { let m = inside(cuts[0] + 1, cuts[1]); out += "for(" + inside(j + 1, cuts[0]) + ";__v()&&(" + (m.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "true" : m) + ");" + inside(cuts[1] + 1, k) + ")"; i = k + 1; prev = ")"; regexOK = true; continue }
+                        func inside(_ a: Int, _ b: Int) -> String { code(String(c[a..<b])) }
+                        if isWhile {
+                            let m: String = inside(j + 1, k)
+                            out += Array("while(__v()&&("); out += Array(m); out += Array("))"); i = k + 1; prev = ")"; regexOK = true; continue
+                        }
+                        if cuts.count == 2 {
+                            let first: String = inside(j + 1, cuts[0]), last: String = inside(cuts[1] + 1, k); var m: String = inside(cuts[0] + 1, cuts[1])
+                            if m.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { m = "true" }
+                            out += Array("for("); out += Array(first); out += Array(";__v()&&("); out += Array(m); out += Array(");"); out += Array(last); out += Array(")")
+                            i = k + 1; prev = ")"; regexOK = true; continue
+                        }
                     }
                 }
             }
-            let x = c[i]; out.append(x); if !x.isWhitespace { regexOK = "(,=:[!&|?{};+-*%<>~^".contains(x); prev = x }; i += 1
+            let x = c[i]; out.append(x); if !x.isWhitespace { regexOK = Guarded.opens(x); prev = x }; i += 1
         }
         _ = prev; return String(out)
     }
