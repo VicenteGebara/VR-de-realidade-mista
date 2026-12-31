@@ -17,7 +17,8 @@ struct Builder {
         for a in 0..<3 {
             for side: Float in [-1, 1] {
                 var n = V3(), u = V3(), v = V3(); n[a] = side; u[(a + 1) % 3] = 1; v[(a + 2) % 3] = side
-                let m = c + n * h; face([m - u * h - v * h, m + u * h - v * h, m + u * h + v * h, m - u * h + v * h])
+                let m: V3 = c + n * h, across: V3 = u * h, up: V3 = v * h, low: V3 = m - up, high: V3 = m + up
+                let ring: [V3] = [low - across, low + across, high + across, high - across]; face(ring)
             }
         }
     }

@@ -1170,15 +1170,16 @@ final class GlassesController: UIViewController, MTKViewDelegate, ARSessionDeleg
         cutBusy = true; toast("Recortando…", 8)
         let w = Float(picture.width), h = Float(picture.height), v = head.inverse.direction(d)
         // Pixels for each metre at one metre away, after the photo was made smaller.
-        let sharp = f.camera.intrinsics[0][0] * max(w, h) / Float(max(f.camera.imageResolution.width, f.camera.imageResolution.height))
-        let at = CGPoint(x: CGFloat(0.5 + v.x / -v.z * sharp / w), y: CGFloat(0.5 - v.y / -v.z * sharp / h))
+        let full: CGSize = f.camera.imageResolution, longest = Float(max(full.width, full.height)), sharp: Float = f.camera.intrinsics[0][0] * max(w, h) / longest
+        let right: Float = v.x / -v.z * sharp / w, up: Float = v.y / -v.z * sharp / h, at = CGPoint(x: CGFloat(0.5 + right), y: CGFloat(0.5 - up))
         let far = farTo(d), from = head.origin, yaw = yawOf(head.forward), side = head.right
         Task { @MainActor in
             let piece = await Cutter.cut(picture, at: at); cutBusy = false
             guard let piece else { toast("Não achei um objeto aí. Chegue mais perto, com o objeto bem separado do fundo."); return }
             cutting = false
-            let size = SIMD2(Float(piece.size.width), Float(piece.size.height)) * (far / sharp)
-            cubes.add(cutout: piece.image, size: size, at: from + d * far * 0.85 + side * (size.x * 0.6 + 0.05) + V3(0, 0.05, 0), yaw: yaw)
+            let metre: Float = far / sharp, size = SIMD2<Float>(Float(piece.size.width) * metre, Float(piece.size.height) * metre)
+            let ahead: V3 = d * (far * 0.85), beside: V3 = side * (size.x * 0.6 + 0.05); var spot: V3 = from + ahead; spot += beside; spot.y += 0.05
+            cubes.add(cutout: piece.image, size: size, at: spot, yaw: yaw)
             toast("Pronto. A cópia está ao lado: pegue e leve para onde quiser."); dirty()
         }
     }

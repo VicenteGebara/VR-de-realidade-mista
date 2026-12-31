@@ -59,13 +59,17 @@ final class Space: World {
     /// Small lights as real shapes: points of one pixel are not drawn on every iPad. On the dome they face its middle; elsewhere each is a tiny solid.
     private static func dots(_ p: [V3], _ c: [V3], _ r: Float, dome: Bool) -> SCNGeometry {
         var v: [V3] = [], col: [SIMD4<Float>] = [], uv: [CGPoint] = [], idx: [Int32] = []; let each = 4; v.reserveCapacity(p.count * each); col.reserveCapacity(p.count * each)
-        let solid: [V3] = [V3(1, 1, 1), V3(1, -1, -1), V3(-1, 1, -1), V3(-1, -1, 1)], corner: [CGPoint] = [CGPoint(x: 0, y: 0), CGPoint(x: 1, y: 0), CGPoint(x: 1, y: 1), CGPoint(x: 0, y: 1)]
+        // Step by step and with every type written: one long line here took the compiler 16 seconds.
+        let solid: [V3] = [V3(1, 1, 1), V3(1, -1, -1), V3(-1, 1, -1), V3(-1, -1, 1)]
+        let corner: [CGPoint] = [CGPoint(x: 0, y: 0), CGPoint(x: 1, y: 0), CGPoint(x: 1, y: 1), CGPoint(x: 0, y: 1)]
+        func join(_ b: Int32, _ x: Int32, _ y: Int32, _ z: Int32) { idx.append(b + x); idx.append(b + y); idx.append(b + z) }
         for i in p.indices {
-            let b = Int32(v.count), q = p[i], k = SIMD4<Float>(c[i], 1)
+            let b = Int32(v.count), q: V3 = p[i], k: SIMD4<Float> = SIMD4<Float>(c[i], 1)
             if dome {
-                let n = simd_normalize(q), a = simd_normalize(simd_cross(abs(n.y) > 0.9 ? V3(1, 0, 0) : V3(0, 1, 0), n)) * r, u = simd_cross(n, simd_normalize(a)) * r
-                v += [q - a - u, q + a - u, q + a + u, q - a + u]; uv += corner; idx += [b, b + 1, b + 2, b, b + 2, b + 3]
-            } else { for w in solid { v.append(q + w * r) }; idx += [b, b + 1, b + 2, b, b + 2, b + 3, b, b + 3, b + 1, b + 1, b + 3, b + 2] }
+                let n: V3 = simd_normalize(q), pole: V3 = n.y > 0.9 || n.y < -0.9 ? V3(1, 0, 0) : V3(0, 1, 0), way: V3 = simd_normalize(simd_cross(pole, n))
+                let a: V3 = way * r, u: V3 = simd_cross(n, way) * r, low: V3 = q - u, high: V3 = q + u
+                v.append(low - a); v.append(low + a); v.append(high + a); v.append(high - a); uv.append(contentsOf: corner); join(b, 0, 1, 2); join(b, 0, 2, 3)
+            } else { for w in solid { let at: V3 = q + w * r; v.append(at) }; join(b, 0, 1, 2); join(b, 0, 2, 3); join(b, 0, 3, 1); join(b, 1, 3, 2) }
             for _ in 0..<each { col.append(k) }
         }
         let d = col.withUnsafeBufferPointer { Data(buffer: $0) }

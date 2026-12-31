@@ -1,1 +1,1 @@
-drones:NO:1 drones:YES:1 lobby:NO:9
+space space:NO:2 space:NO:4 cine lobby:NO:9 cubes

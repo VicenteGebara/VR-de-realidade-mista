@@ -249,14 +249,15 @@ struct FloorView {
 
     private func tips(_ blob: [SIMD2<Float>]) -> [Foot] {
         // The body stands a little behind the iPad.
-        let cell = FloorView.cell, body = SIMD2(Float(FloorView.wide) / 2, (-0.25 - FloorView.back) / cell)
+        let cell = FloorView.cell, half: Float = Float(FloorView.wide) / 2, behind: Float = (-0.25 - FloorView.back) / cell, body = SIMD2<Float>(half, behind)
         var left = blob, out: [Foot] = [], first: (Float, Float)? // which side the first leg is on, and how far its foot reaches
         while out.count < 2, left.count >= 8 {
             guard let end = left.max(by: { simd_distance($0, body) < simd_distance($1, body) }) else { break }
             let far = simd_distance(end, body), close = left.filter { simd_distance($0, end) < 0.07 / cell }
             guard far > 1, close.count >= 4 else { left.removeAll { simd_distance($0, end) < 0.07 / cell }; continue }
-            let toe = close.reduce(SIMD2<Float>(), +) / Float(close.count), way = (body - toe) / max(0.001, simd_distance(body, toe))
-            func off(_ c: SIMD2<Float>) -> (Float, Float) { let d = c - toe; return (d.x * way.x + d.y * way.y, d.x * way.y - d.y * way.x) }
+            var sum = SIMD2<Float>(); for c in close { sum += c }
+            let toe: SIMD2<Float> = sum / Float(close.count), away: Float = max(0.001, simd_distance(body, toe)), way: SIMD2<Float> = (body - toe) / away
+            func off(_ c: SIMD2<Float>) -> (Float, Float) { let d = c - toe; let along: Float = d.x * way.x + d.y * way.y, across: Float = d.x * way.y - d.y * way.x; return (along, across) }
             // The thigh of the same leg sticks out on the outer side and looks like another foot, but much nearer to the body.
             if let one = first, (toe.x - body.x) * one.0 > 0, far < one.1 * 0.85 { left.removeAll { simd_distance($0, end) < 0.07 / cell }; continue }
             // Too wide for a foot: a hand near the camera, or someone sitting.

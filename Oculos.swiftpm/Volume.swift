@@ -56,7 +56,8 @@ final class Volume {
     func step(_ now: TimeInterval, _ dt: Float) -> Float {
         // The last bit of a turn must arrive too.
         if now < until, abs(level - sent) > 0.004, now - sentAt > 0.05 { let u = until; set(level, now); until = u }
-        seen += (level - seen) * (1 - exp(-dt * 14)); grown += ((now < until ? 1 : 0) - grown) * (1 - exp(-dt * (now < until ? 16 : 9)))
+        let open = now < until, want: Float = open ? 1 : 0, pace: Float = open ? 16 : 9, soft: Float = 1 - exp(-dt * 14), quick: Float = 1 - exp(-dt * pace)
+        seen += (level - seen) * soft; grown += (want - grown) * quick
         if grown < 0.02, now >= until { grown = 0 }
         if abs(seen - drawn) > 0.002 { drawn = seen; dial.stale = true }
         return grown
