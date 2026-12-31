@@ -7,7 +7,7 @@ final class Host {
     var toast: (String, TimeInterval) -> Void = { _, _ in }
     var dirty: () -> Void = {}
     var hear: (String, @escaping (String) -> Void) -> Void = { _, _ in }
-    var knock: (Float, V3, Float) -> Void = { _, _, _ in }
+    var knock: (Int, V3, Float) -> Void = { _, _, _ in }
     var say: (String) -> Void = { _ in }
     weak var owner: UIViewController?
 }
