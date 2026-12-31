@@ -1,1 +1,1 @@
-chess:NO:1 chess:NO:2 body:NO:1 space space:NO:1 space:NO:2 space:NO:4 lab:NO:1 lab:NO:3 lab:NO:4 lab:NO:6 lab:NO:7 drones:NO:20 drones:YES:20 chem ball cubes paint lobby:YES:9
+drones:NO:20 drones body lab:NO:3 space:NO:2 space:NO:4 video orb portal cine gallery travel code files

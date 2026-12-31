@@ -11,13 +11,13 @@ final class Drones: World {
     private struct Chip { let node: SCNNode; var v: V3, turn: V3, left: Float }
     private struct Ring { let node: SCNNode; var left: Float }
     private enum State { case ready, play, pause, over }
-    private var state = State.ready, all: [Drone] = [], shots: [Shot] = [], chips: [Chip] = [], rings: [Ring] = [], wave = 0, score = 0, best = 0, lives = 5, spawn = 0, wait: Float = 0, cool: Float = 0, held = false, aim = V3(0, 0, -1), streak = 0, hitAt: Float = -9, clock: Float = 0
+    private var state = State.ready, all: [Drone] = [], shots: [Shot] = [], chips: [Chip] = [], rings: [Ring] = [], wave = 0, score = 0, best = 0, lives = 5, spawn = 0, wait: Float = 0, cool: Float = 0, held = false, aim = V3(0, 0, -1), streak = 0, flash: Float = 0, clock: Float = 0
     private let glow = SCNNode(), veil = SCNNode(), shield = SCNNode()
 
     override var boards: [(Panel, Edge)] { [(startP, .centre), (barP, .low)] }
     override func enter() {
         best = UserDefaults.standard.integer(forKey: "drones"); let l = SCNLight(); l.type = .omni; l.intensity = 0; l.attenuationStartDistance = 0.2; l.attenuationEndDistance = 3; glow.light = l; node.addChildNode(glow)
-        let p = SCNPlane(width: 1.4, height: 1.4), m = Shapes.paint(Ink.hex(0xff2a1e), alpha: 0, add: true); m.readsFromDepthBuffer = false; p.firstMaterial = m; veil.geometry = p; veil.renderingOrder = 90; veil.castsShadow = false; node.addChildNode(veil)
+        let p = SCNPlane(width: 1.4, height: 1.4), m = Shapes.paint(Ink.hex(0xff2a1e), alpha: 0); m.blendMode = .alpha; m.writesToDepthBuffer = false; m.readsFromDepthBuffer = false; p.firstMaterial = m; veil.geometry = p; veil.renderingOrder = 90; veil.castsShadow = false; node.addChildNode(veil)
         boardsNow(); if CommandLine.arguments.contains("-prova") { start() }
     }
     override func leave() { clear() }
@@ -25,7 +25,7 @@ final class Drones: World {
     override func recentre() {}
     private func boardsNow() { startP.away = state == .play; barP.away = state != .play; host.dirty() }
     private func clear() { all.forEach { $0.node.removeFromParentNode() }; shots.forEach { $0.node.removeFromParentNode() }; chips.forEach { $0.node.removeFromParentNode() }; rings.forEach { $0.node.removeFromParentNode() }; all = []; shots = []; chips = []; rings = [] }
-    private func start() { clear(); wave = 0; score = 0; lives = 5; streak = 0; spawn = 0; wait = 1; state = .play; boardsNow(); next() }
+    private func start() { clear(); wave = 0; score = 0; lives = 5; streak = 0; spawn = 0; wait = 1; state = .play; flash = 0; boardsNow(); next() }
     private func next() { wave += 1; spawn = 2 + wave * 2; wait = 1.6; host.toast("Onda \(wave)", 2); host.dirty() }
 
     // MARK: building
@@ -74,7 +74,7 @@ final class Drones: World {
     }
 
     override func step(_ dt: Float) {
-        glow.light?.intensity *= CGFloat(exp(-dt * 7)); let red = max(0, 0.45 - (clock - hitAt) * 0.7); veil.geometry?.firstMaterial?.transparency = CGFloat(red); veil.isHidden = red <= 0; veil.simdTransform = head * M4.moved(V3(0, 0, -0.4))
+        glow.light?.intensity *= CGFloat(exp(-dt * 7)); flash = max(0, flash - dt * 0.7); let red = flash; veil.geometry?.firstMaterial?.transparency = CGFloat(red); veil.isHidden = red <= 0; veil.simdTransform = head * M4.moved(V3(0, 0, -0.4))
         for i in chips.indices.reversed() { chips[i].left -= dt; chips[i].v.y -= 9.8 * dt; let n = chips[i].node; n.simdPosition += chips[i].v * dt; if n.simdPosition.y < floor + 0.01 { n.simdPosition.y = floor + 0.01; chips[i].v = V3(chips[i].v.x * 0.55, abs(chips[i].v.y) * 0.35, chips[i].v.z * 0.55); chips[i].turn *= 0.5 }; n.simdEulerAngles += chips[i].turn * dt; n.opacity = CGFloat(min(1, chips[i].left)); if chips[i].left < 0 { n.removeFromParentNode(); chips.remove(at: i) } }
         for i in rings.indices.reversed() { rings[i].left -= dt; let k = rings[i].left / 1.1; rings[i].node.simdScale = V3(repeating: max(0.01, sin(max(0, min(1, k)) * .pi) * 1.15)); if k < 0 { rings[i].node.removeFromParentNode(); rings.remove(at: i) } }
         guard state == .play else { return }; clock += dt; cool -= dt; wait -= dt; if held { fire(head.origin) }
@@ -90,7 +90,7 @@ final class Drones: World {
             if shots[i].mine {
                 if let d = all.first(where: { passes($0.at) < [0.14, 0.11, 0.23][$0.kind] }) { gone = true; d.life -= 1; d.hurt = 1; if d.life <= 0 { streak += 1; score += [10, 15, 40][d.kind] * (1 + min(4, streak / 5)); burst(d.at, 0xffa24a, true); host.knock(90, d.at, 1); d.node.removeFromParentNode(); all.removeAll { $0 === d } } else { burst(b, 0x7df3ff, false); host.knock(700, d.at, 0.5) }; host.dirty() }
                 else if let j = shots.indices.first(where: { !shots[$0].mine && passes(shots[$0].at) < 0.06 }) { gone = true; shots[j].left = 0; burst(b, 0xff6a3a, false); score += 2 }
-            } else if simd_distance(b, head.origin) < 0.14 { gone = true; lives -= 1; streak = 0; hitAt = clock; AudioServicesPlaySystemSound(kSystemSoundID_Vibrate); host.knock(70, b, 1); host.dirty(); if lives <= 0 { finish() } }
+            } else if simd_distance(b, head.origin) < 0.14 { gone = true; lives -= 1; streak = 0; flash = 0.4; AudioServicesPlaySystemSound(kSystemSoundID_Vibrate); host.knock(70, b, 1); host.dirty(); if lives <= 0 { finish() } }
             if gone, i < shots.count { shots[i].node.removeFromParentNode(); shots.remove(at: i) }
             if state != .play { return }
         }

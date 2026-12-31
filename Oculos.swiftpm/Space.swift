@@ -197,7 +197,7 @@ final class Space: World {
 
     private func arrange() {
         system.isHidden = mode != .planets || picked != nil; close.isHidden = mode != .planets || picked == nil; table.isHidden = mode != .pull; galaxy.isHidden = mode != .galaxy
-        lines.isHidden = mode != .sky; names.isHidden = mode != .sky; ground.isHidden = mode != .sky; wanderers.isHidden = mode != .sky
+        rightP.away = mode == .galaxy; lines.isHidden = mode != .sky; names.isHidden = mode != .sky; ground.isHidden = mode != .sky; wanderers.isHidden = mode != .sky
     }
 
     private func makeGround() {
@@ -220,7 +220,7 @@ final class Space: World {
             p.append(V3(cos(a) * r + off * rnd(), bell() * 0.018, sin(a) * r + off)); let young = rnd()
             c.append((young > 0.93 ? V3(1, 0.35, 0.5) : young > 0.5 ? V3(0.6, 0.75, 1) : V3(1, 0.93, 0.8)) * (0.22 + rnd() * 0.5) * (1.15 - r * 0.6))
         }
-        let n = SCNNode(geometry: Space.dots(p, c, 0.0022, dome: false)); n.name = "disk"; galaxy.addChildNode(n)
+        let n = SCNNode(geometry: Space.dots(p, c.map { $0 * $0 }, 0.0024, dome: false)); n.name = "disk"; galaxy.addChildNode(n)
         // The Sun is 26,700 light years from the middle, on a disk some 50,000 across from the middle.
         let sun = SCNNode(geometry: SCNSphere(radius: 0.008)); sun.geometry?.firstMaterial = Shapes.paint(Ink.hex(0x5fe3f2)); sun.simdPosition = V3(0.38, 0, 0.38); n.addChildNode(sun)
         let w = words("Você está aqui", 0.05, Ink.hex(0x5fe3f2), bold: true); w.name = "tag"; w.simdPosition.y = 0.05; sun.addChildNode(w)
